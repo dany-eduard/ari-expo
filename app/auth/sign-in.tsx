@@ -1,13 +1,14 @@
 import { ShowAlert } from "@/components/alert";
 import { useSession } from "@/components/ctx";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import InputField from "@/components/ui/inputField";
 import SelectField from "@/components/ui/selectField";
 import { congregationService } from "@/services/congregation.service";
 import { LoginFormData, LoginFormProps } from "@/types/auth.types";
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
 
 const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
   const [formData, setFormData] = useState<LoginFormData>({
@@ -24,7 +25,10 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
       const response = await congregationService.getCongregations({ limit: 1000 });
       if (!response || response.data.length === 0) return;
       setCongregations(
-        response.data.map((congregation: any) => ({ label: `${congregation.name} ${congregation?.code || ""}`, value: congregation.id })),
+        response.data.map((congregation: any) => ({
+          label: `${congregation.name} ${congregation?.code || ""}`.trim(),
+          value: congregation.id,
+        })),
       );
     } catch (error) {
       console.error("Error fetching congregations:", error);
@@ -33,6 +37,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
   }, []);
 
   const handleSubmit = async () => {
+    if (isLoading) return;
     if (!formData.email || !formData.password || !formData.congregation) {
       ShowAlert("Error", "Por favor completa todos los campos");
       return;
@@ -50,19 +55,21 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
 
   useEffect(() => {
     fetchCongregations();
-  }, []);
+  }, [fetchCongregations]);
 
   return (
     <View className="flex flex-col gap-5 mt-4">
-      {/* Congregation Selector */}
       <SelectField
         label="Congregación"
+        placeholder="Busca y selecciona tu congregación"
         value={formData.congregation}
         onChange={(val) => setFormData({ ...formData, congregation: val })}
         options={congregations}
+        searchable
+        searchPlaceholder="Buscar congregación por nombre o código…"
+        emptyMessage="No se encontraron congregaciones"
       />
 
-      {/* Email Input */}
       <InputField
         label="Correo electrónico"
         type="email"
@@ -70,10 +77,12 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
         value={formData.email}
         onChange={(val) => setFormData({ ...formData, email: val })}
         icon="mail"
+        returnKeyType="next"
+        textContentType="emailAddress"
+        autoComplete="email"
       />
 
-      {/* Password Input */}
-      <View className="flex flex-col gap-2">
+      <View className="flex flex-col gap-1">
         <InputField
           label="Contraseña"
           type="password"
@@ -81,33 +90,34 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
           value={formData.password}
           onChange={(val) => setFormData({ ...formData, password: val })}
           showToggle
+          returnKeyType="done"
+          textContentType="password"
+          autoComplete="password"
+          onSubmitEditing={handleSubmit}
         />
         <View className="flex flex-row justify-end">
           <TouchableOpacity
             activeOpacity={0.7}
+            accessibilityRole="button"
             onPress={() => ShowAlert("Contacta con el administrador", "Si olvidaste tu contraseña, contacta con el administrador")}
+            className="min-h-[44px] justify-center px-1"
           >
-            <Text className="text-sm font-medium text-text-secondary">¿Olvidaste tu contraseña?</Text>
+            <Text className="text-sm font-medium text-text-secondary-light dark:text-text-secondary-dark">
+              ¿Olvidaste tu contraseña?
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Submit Button */}
-      <TouchableOpacity
+      <Button
+        label="Iniciar Sesión"
+        size="lg"
+        fullWidth
+        loading={isLoading}
         disabled={isLoading}
         onPress={handleSubmit}
-        activeOpacity={0.8}
-        className={`flex items-center justify-center w-full h-14 mt-2 rounded-xl bg-primary ${isLoading ? "opacity-70" : ""}`}
-        style={{
-          shadowColor: "#2563eb",
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.3,
-          shadowRadius: 20,
-          elevation: 8,
-        }}
-      >
-        {isLoading ? <ActivityIndicator color="#ffffff" /> : <Text className="text-white text-base font-bold">Iniciar Sesión</Text>}
-      </TouchableOpacity>
+        className="mt-2"
+      />
     </View>
   );
 };
@@ -126,21 +136,23 @@ const SignInScreen: React.FC = () => {
   };
 
   return (
-    <KeyboardAvoidingView behavior="padding" className="flex-1">
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      className="flex-1 bg-background-light dark:bg-background-dark"
+    >
       <ScrollView
         contentContainerStyle={{ flexGrow: 1 }}
         className="bg-background-light dark:bg-background-dark"
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
-        <View className="relative flex flex-1 w-full flex-col overflow-hidden items-center justify-center p-4">
-          {/* Background Decoration */}
-          <View className="absolute top-0 left-0 right-0 h-64 bg-gradient-to-b from-primary/10 to-transparent pointer-events-none" />
+        <View className="relative flex flex-1 w-full flex-col overflow-hidden items-center justify-center p-4 py-10">
+          <View className="absolute top-0 left-0 right-0 h-64 bg-primary/5 pointer-events-none" />
 
           <View className="w-full max-w-[400px] flex flex-col gap-6 z-10">
-            {/* Header Section */}
             <View className="flex flex-col items-center gap-2">
-              <View className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary mb-2">
-                <MaterialIcons name="token" size={28} color="#2563eb" />
+              <View className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 mb-2">
+                <Icon name="token" size={28} tone="primary" decorative />
               </View>
               <Text className="text-primary text-sm font-bold tracking-wide uppercase">Informe de Servicio</Text>
               <Text className="text-text-main-light dark:text-text-main-dark text-3xl font-bold tracking-tight text-center">
@@ -151,20 +163,7 @@ const SignInScreen: React.FC = () => {
               </Text>
             </View>
 
-            {/* Form Container */}
             <LoginForm onLogin={handleLogin} />
-
-            {/* Footer Sign Up */}
-            {/* <View className="flex flex-row items-center justify-center gap-2 mt-6">
-              <TouchableOpacity
-                onPress={() => router.replace("/auth/sign-up")}
-                activeOpacity={0.7}
-                className="flex flex-row items-center justify-center gap-1"
-              >
-                <Text className="text-text-secondary-light dark:text-text-secondary-dark text-sm">¿No tienes una cuenta?</Text>
-                <Text className="text-primary text-sm decoration-2 underline-offset-4">Regístrate aquí</Text>
-              </TouchableOpacity>
-            </View> */}
           </View>
         </View>
       </ScrollView>

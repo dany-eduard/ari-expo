@@ -2,12 +2,13 @@ import { navigationState } from "@/services/navigation.state";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "@react-navigation/native";
 import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import "react-native-reanimated";
 import "../global.css";
 
 import { SessionProvider, useSession } from "@/components/ctx";
 import { AlertProvider } from "@/components/providers/AlertProvider";
+import { getThemeColors, type ThemeScheme } from "@/hooks/use-theme-colors";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useUpdateAlert } from "@/hooks/useUpdateAlert";
 
@@ -42,9 +43,32 @@ function RootLayoutNav() {
     }
   }, [session, isLoading, segments, router]);
 
+  const navigationTheme = useMemo(() => {
+    const scheme: ThemeScheme = colorScheme === "dark" ? "dark" : "light";
+    const colors = getThemeColors(scheme);
+    const base = scheme === "dark" ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.primary,
+        background: colors.background,
+        card: colors.card,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.primary,
+      },
+    };
+  }, [colorScheme]);
+
   return (
-    <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-      <Stack>
+    <ThemeProvider value={navigationTheme}>
+      <Stack
+        screenOptions={{
+          animation: "slide_from_right",
+          animationDuration: 220,
+        }}
+      >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth/sign-in" options={{ headerShown: false, animation: "fade", animationDuration: 200 }} />
         <Stack.Screen name="auth/sign-up" options={{ headerShown: false, animation: "fade", animationDuration: 200 }} />

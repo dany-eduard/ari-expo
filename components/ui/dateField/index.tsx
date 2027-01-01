@@ -1,7 +1,8 @@
+import { Icon } from "@/components/ui/icon";
 import { dateToISOString, formatUTCToLocaleString, getUTCDateObject } from "@/utils/date.utils";
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { BottomSheet } from "../bottom-sheet";
 
 interface DateFieldProps {
   label: string;
@@ -27,36 +28,14 @@ const months = [
   "Diciembre",
 ];
 
+const ITEM_HEIGHT = 44;
+
 const DateField: React.FC<DateFieldProps> = ({ label, value, onChange, placeholder, icon, disabled }) => {
   const [modalVisible, setModalVisible] = useState(false);
-  const slideAnim = useRef(new Animated.Value(300)).current;
 
-  // Trigger content animation when modal opens
-  useEffect(() => {
-    if (modalVisible) {
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 50,
-        friction: 8,
-      }).start();
-    } else {
-      slideAnim.setValue(300);
-    }
-  }, [modalVisible]);
-
-  const handleClose = () => {
-    Animated.timing(slideAnim, {
-      toValue: 300,
-      duration: 200,
-      useNativeDriver: true,
-    }).start(() => setModalVisible(false));
-  };
-
-  // Parse current value or use today's date
   const {
     day: initialDay,
-    month: initialMonth, // 0-indexed
+    month: initialMonth,
     year: initialYear,
   } = value ? getUTCDateObject(value) : { day: new Date().getDate(), month: new Date().getMonth(), year: new Date().getFullYear() };
 
@@ -64,7 +43,10 @@ const DateField: React.FC<DateFieldProps> = ({ label, value, onChange, placehold
   const [tempMonth, setTempMonth] = useState(initialMonth);
   const [tempYear, setTempYear] = useState(initialYear);
 
-  // Sync state when value changes
+  const dayScrollRef = useRef<ScrollView>(null);
+  const monthScrollRef = useRef<ScrollView>(null);
+  const yearScrollRef = useRef<ScrollView>(null);
+
   useEffect(() => {
     if (value) {
       const { day, month, year } = getUTCDateObject(value);
@@ -96,139 +78,166 @@ const DateField: React.FC<DateFieldProps> = ({ label, value, onChange, placehold
     return range;
   }, [tempMonth, tempYear]);
 
+  // Al abrir, centra las columnas en la fecha seleccionada.
+  useEffect(() => {
+    if (!modalVisible) return;
+    const timer = setTimeout(() => {
+      dayScrollRef.current?.scrollTo({ y: Math.max(0, (tempDay - 1) * ITEM_HEIGHT), animated: false });
+      monthScrollRef.current?.scrollTo({ y: Math.max(0, tempMonth * ITEM_HEIGHT), animated: false });
+      const yearIndex = years.indexOf(tempYear);
+      yearScrollRef.current?.scrollTo({ y: Math.max(0, (yearIndex >= 0 ? yearIndex : 0) * ITEM_HEIGHT), animated: false });
+    }, 60);
+    return () => clearTimeout(timer);
+    // Solo al abrir el sheet; la selección se maneja con los toques.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalVisible]);
+
+  const handleClose = () => {
+    if (value) {
+      const { day, month, year } = getUTCDateObject(value);
+      setTempDay(day);
+      setTempMonth(month);
+      setTempYear(year);
+    }
+    setModalVisible(false);
+  };
+
   const handleConfirm = () => {
-    // Ensure tempDay is still valid for the selected month/year
     const maxDays = getDaysInMonth(tempMonth, tempYear);
     const finalDay = Math.min(tempDay, maxDays);
-
     const formattedDate = dateToISOString(tempYear, tempMonth, finalDay);
     onChange(formattedDate);
     setModalVisible(false);
   };
 
+  const handleToday = () => {
+    const now = new Date();
+    setTempDay(now.getDate());
+    setTempMonth(now.getMonth());
+    setTempYear(now.getFullYear());
+  };
+
   const displayDate = value ? formatUTCToLocaleString(value) : placeholder || "Seleccionar fecha";
+
+  const renderColumn = (
+    title: string,
+    items: { key: string | number; label: string; selected: boolean; onPress: () => void }[],
+    ref: React.RefObject<ScrollView | null>,
+  ) => (
+    <View className="flex-1 border-r border-border-input-light dark:border-border-input-dark last:border-r-0">
+      <Text className="text-center text-xs font-bold text-slate-400 py-2">{title}</Text>
+      <ScrollView ref={ref} showsVerticalScrollIndicator={false} style={{ height: ITEM_HEIGHT * 5 }}>
+        {items.map((item) => (
+          <TouchableOpacity
+            key={item.key}
+            onPress={item.onPress}
+            accessibilityRole="button"
+            accessibilityState={{ selected: item.selected }}
+            style={{ height: ITEM_HEIGHT }}
+            className={`items-center justify-center ${item.selected ? "bg-primary/10" : ""}`}
+          >
+            <Text
+              className={`text-base ${
+                item.selected ? "text-primary font-bold" : "text-text-main-light dark:text-text-main-dark"
+              }`}
+            >
+              {item.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
+  );
 
   return (
     <View className="flex flex-col gap-2">
       <Text className="text-text-main-light dark:text-text-main-dark text-sm font-medium ml-1">{label}</Text>
 
-      <View className="relative w-full">
-        <TouchableOpacity
-          onPress={() => setModalVisible(true)}
-          activeOpacity={0.7}
-          disabled={disabled}
-          className="w-full rounded-xl border border-border-input-light dark:border-border-input-dark bg-surface-input-light dark:bg-surface-input-dark h-14 pl-4 pr-12 flex-row items-center shadow-sm overflow-hidden"
+      <TouchableOpacity
+        onPress={() => setModalVisible(true)}
+        activeOpacity={0.7}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: !!disabled }}
+        className={`w-full rounded-xl border border-border-input-light dark:border-border-input-dark bg-surface-input-light dark:bg-surface-input-dark h-14 pl-4 pr-12 flex-row items-center shadow-sm ${
+          disabled ? "opacity-60" : ""
+        }`}
+      >
+        <Text
+          numberOfLines={1}
+          className={`flex-1 text-base ${
+            value ? "text-text-main-light dark:text-text-main-dark" : "text-text-secondary-light/60 dark:text-text-secondary-dark/60"
+          }`}
         >
-          <Text
-            numberOfLines={1}
-            className={`flex-1 text-base ${value ? "text-text-main-light dark:text-text-main-dark" : "text-text-secondary-light/50 dark:text-text-secondary-dark/50"}`}
-          >
-            {displayDate}
-          </Text>
-        </TouchableOpacity>
-
-        <View className="absolute right-4 top-0 h-full justify-center z-10 pointer-events-none">
-          <MaterialIcons name={(icon as any) || "calendar-today"} size={20} color="#9BA1A6" className="dark:text-slate-400" />
+          {displayDate}
+        </Text>
+        <View className="absolute right-3 top-0 h-full justify-center pointer-events-none">
+          <Icon name={(icon as any) || "calendar-today"} size={20} tone="muted" decorative />
         </View>
-      </View>
+      </TouchableOpacity>
 
-      <Modal animationType="fade" transparent={true} visible={modalVisible} onRequestClose={handleClose}>
-        <View className="flex-1 bg-black/40">
-          <Pressable className="flex-1" onPress={handleClose} />
-          <Animated.View
-            style={{
-              transform: [{ translateY: slideAnim }],
-            }}
-            className="w-full rounded-t-3xl overflow-hidden bg-background-light dark:bg-background-dark"
-          >
-            <View className="p-5 border-b border-border-input-light dark:border-border-input-dark flex-row items-center justify-between bg-background-light dark:bg-background-dark">
-              <Text className="text-text-main-light dark:text-text-main-dark text-lg font-bold">{label}</Text>
-              <TouchableOpacity onPress={handleClose} className="p-1">
-                <MaterialIcons name="close" size={24} color="#64748b" className="dark:text-slate-400" />
-              </TouchableOpacity>
-            </View>
-
-            <View className="flex-row h-72 bg-background-light dark:bg-background-dark">
-              {/* Day column */}
-              <View className="flex-1 border-r border-border-input-light dark:border-border-input-dark">
-                <Text className="text-center text-xs font-bold text-slate-400 py-2">Día</Text>
-                <ScrollView showsVerticalScrollIndicator={false}>
-                  {days.map((d) => (
-                    <TouchableOpacity
-                      key={d}
-                      onPress={() => setTempDay(d)}
-                      className={`py-3 items-center ${tempDay === d ? "bg-primary/10" : ""}`}
-                    >
-                      <Text
-                        className={`text-lg ${tempDay === d ? "text-primary font-bold" : "text-text-main-light dark:text-text-main-dark"}`}
-                      >
-                        {d}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-
-              {/* Month column */}
-              <View className="flex-[2] border-r border-border-input-light dark:border-border-input-dark">
-                <Text className="text-center text-xs font-bold text-slate-400 py-2">Mes</Text>
-                <ScrollView showsVerticalScrollIndicator={false}>
-                  {months.map((m, index) => (
-                    <TouchableOpacity
-                      key={m}
-                      onPress={() => setTempMonth(index)}
-                      className={`py-3 items-center ${tempMonth === index ? "bg-primary/10" : ""}`}
-                    >
-                      <Text
-                        className={`text-lg ${tempMonth === index ? "text-primary font-bold" : "text-text-main-light dark:text-text-main-dark"}`}
-                      >
-                        {m}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-
-              {/* Year column */}
-              <View className="flex-1">
-                <Text className="text-center text-xs font-bold text-slate-400 py-2">Año</Text>
-                <ScrollView showsVerticalScrollIndicator={false}>
-                  {years.map((y) => (
-                    <TouchableOpacity
-                      key={y}
-                      onPress={() => setTempYear(y)}
-                      className={`py-3 items-center ${tempYear === y ? "bg-primary/10" : ""}`}
-                    >
-                      <Text
-                        className={`text-lg ${tempYear === y ? "text-primary font-bold" : "text-text-main-light dark:text-text-main-dark"}`}
-                      >
-                        {y}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            </View>
-
-            <View className="p-6 flex-col gap-3 bg-background-light dark:bg-background-dark">
-              <TouchableOpacity
-                onPress={handleConfirm}
-                className="items-center justify-center h-14 rounded-xl bg-primary shadow-sm"
-                activeOpacity={0.8}
-              >
-                <Text className="text-white font-bold text-base">Confirmar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleClose}
-                activeOpacity={0.8}
-                className="w-full items-center justify-center h-14 rounded-xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark"
-              >
-                <Text className="text-text-main-light dark:text-text-main-dark font-bold text-base">Cancelar</Text>
-              </TouchableOpacity>
-            </View>
-          </Animated.View>
+      <BottomSheet visible={modalVisible} onClose={handleClose} title={label}>
+        <View className="flex-row border-b border-border-input-light dark:border-border-input-dark">
+          {renderColumn(
+            "Día",
+            days.map((d) => ({
+              key: d,
+              label: String(d),
+              selected: tempDay === d,
+              onPress: () => setTempDay(d),
+            })),
+            dayScrollRef,
+          )}
+          {renderColumn(
+            "Mes",
+            months.map((m, index) => ({
+              key: m,
+              label: m,
+              selected: tempMonth === index,
+              onPress: () => setTempMonth(index),
+            })),
+            monthScrollRef,
+          )}
+          {renderColumn(
+            "Año",
+            years.map((y) => ({
+              key: y,
+              label: String(y),
+              selected: tempYear === y,
+              onPress: () => setTempYear(y),
+            })),
+            yearScrollRef,
+          )}
         </View>
-      </Modal>
+
+        <View className="p-4 gap-2 border-t border-border-input-light dark:border-border-input-dark">
+          <TouchableOpacity
+            onPress={handleConfirm}
+            accessibilityRole="button"
+            className="items-center justify-center h-12 rounded-xl bg-primary active:bg-primary-hover"
+            activeOpacity={0.8}
+          >
+            <Text className="text-white font-semibold text-base">Confirmar</Text>
+          </TouchableOpacity>
+          <View className="flex-row gap-2">
+            <TouchableOpacity
+              onPress={handleToday}
+              accessibilityRole="button"
+              className="flex-1 items-center justify-center h-11 rounded-xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark"
+            >
+              <Text className="text-text-main-light dark:text-text-main-dark font-medium text-sm">Hoy</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleClose}
+              accessibilityRole="button"
+              className="flex-1 items-center justify-center h-11 rounded-xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark"
+            >
+              <Text className="text-text-main-light dark:text-text-main-dark font-medium text-sm">Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </BottomSheet>
     </View>
   );
 };

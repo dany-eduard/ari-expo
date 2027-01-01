@@ -1,8 +1,10 @@
-import { ThemedView } from "@/components/themed-view";
+import { Icon } from "@/components/ui/icon";
 import { NoData } from "@/components/ui/no-data";
+import { AppHeader } from "@/components/ui/screen";
 import { reportService } from "@/services/report.service";
 import { RegularPioneerActivityItem, RegularPioneersActivityResponse } from "@/types/report.types";
 import { currentMonth, getCurrentServiceYear } from "@/utils/date.utils";
+import { useResponsive } from "@/hooks/use-responsive";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import * as Print from "expo-print";
 import { router } from "expo-router";
@@ -16,10 +18,8 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const styles = StyleSheet.create({
   floatingCard: {
@@ -85,8 +85,7 @@ const getPositionBadge = (position: number) => {
 };
 
 export default function RegularPioneersActivityScreen() {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { isMobile } = useResponsive();
 
   const currentServiceYear = getCurrentServiceYear();
 
@@ -238,45 +237,33 @@ export default function RegularPioneersActivityScreen() {
   }, [fetchActivity, selectedYear]);
 
   return (
-    <ThemedView className="flex-1">
-      {/* Header */}
-      <View
-        className="z-50 bg-background-light dark:bg-card-dark border-b border-border-input-light dark:border-border-input-dark"
-        style={{ paddingTop: insets.top + 14 }}
-      >
-        <View className="flex-row items-center px-4 pb-4 gap-4">
-          <TouchableOpacity
-            onPress={() => router.back()}
-            className="w-10 h-10 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800"
-          >
-            <MaterialIcon name="arrow-back" size={24} color="#64748b" className="dark:text-slate-400" />
-          </TouchableOpacity>
-          <View className="flex-1">
-            <Text className="text-xl font-bold text-text-main-light dark:text-text-main-dark">
-              Actividad de Precursores
-            </Text>
-            <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
-              Precursores Regulares • Año {selectedYear}
-            </Text>
-          </View>
-          {/* PDF Export button */}
+    <View className="flex-1 bg-background-light dark:bg-background-dark">
+      <AppHeader
+        widthClass="max-w-4xl"
+        title="Actividad de Precursores"
+        subtitle={`Precursores Regulares • Año ${selectedYear}`}
+        onBack={() => router.back()}
+        right={
           <TouchableOpacity
             onPress={generatePdf}
             disabled={!data || isLoading || isExporting}
-            className={`w-10 h-10 items-center justify-center rounded-full ${
+            accessibilityRole="button"
+            accessibilityLabel="Exportar a PDF"
+            accessibilityState={{ disabled: !data || isLoading || isExporting }}
+            className={`w-11 h-11 items-center justify-center rounded-full ${
               !data || isLoading || isExporting
                 ? "bg-slate-100 dark:bg-slate-800 opacity-40"
-                : "bg-red-50 dark:bg-red-900/30"
+                : "bg-red-50 dark:bg-red-900/30 active:bg-red-100 dark:active:bg-red-900/50"
             }`}
           >
             {isExporting ? (
               <ActivityIndicator size="small" color="#ef4444" />
             ) : (
-              <MaterialIcon name="picture-as-pdf" size={22} color="#ef4444" />
+              <Icon name="picture-as-pdf" size={22} tone="danger" decorative />
             )}
           </TouchableOpacity>
-        </View>
-      </View>
+        }
+      />
 
       {/* Main Content */}
       <ScrollView
@@ -314,9 +301,11 @@ export default function RegularPioneersActivityScreen() {
             <View className="flex-row items-center gap-2 bg-surface-input-light dark:bg-surface-input-dark rounded-xl p-1 border border-border-input-light dark:border-border-input-dark">
               <TouchableOpacity
                 onPress={() => setSelectedYear((prev) => prev - 1)}
-                className="p-1.5 rounded-lg bg-card-light dark:bg-card-dark active:opacity-70 shadow-sm"
+                accessibilityRole="button"
+                accessibilityLabel="Año de servicio anterior"
+                className="w-11 h-11 items-center justify-center rounded-lg bg-card-light dark:bg-card-dark active:opacity-70"
               >
-                <MaterialIcon name="chevron-left" size={20} color="#64748b" className="dark:text-slate-400" />
+                <Icon name="chevron-left" size={22} tone="secondary" decorative />
               </TouchableOpacity>
 
               <Text className="font-bold text-base px-2 text-text-main-light dark:text-text-main-dark">
@@ -326,14 +315,18 @@ export default function RegularPioneersActivityScreen() {
               <TouchableOpacity
                 onPress={() => setSelectedYear((prev) => prev + 1)}
                 disabled={selectedYear >= currentServiceYear}
-                className={`p-1.5 rounded-lg bg-card-light dark:bg-card-dark active:opacity-70 shadow-sm ${
+                accessibilityRole="button"
+                accessibilityLabel="Año de servicio siguiente"
+                accessibilityState={{ disabled: selectedYear >= currentServiceYear }}
+                className={`w-11 h-11 items-center justify-center rounded-lg bg-card-light dark:bg-card-dark active:opacity-70 ${
                   selectedYear >= currentServiceYear ? "opacity-30" : ""
                 }`}
               >
-                <MaterialIcon
+                <Icon
                   name="chevron-right"
-                  size={20}
-                  color={selectedYear >= currentServiceYear ? "#94a3b8" : "#2563eb"}
+                  size={22}
+                  tone={selectedYear >= currentServiceYear ? "muted" : "primary"}
+                  decorative
                 />
               </TouchableOpacity>
             </View>
@@ -463,97 +456,164 @@ export default function RegularPioneersActivityScreen() {
                   </View>
                 </View>
 
-                {/* Table Container */}
-                <View
-                  style={styles.floatingCard}
-                  className="bg-card-light dark:bg-card-dark rounded-2xl border border-border-input-light dark:border-border-input-dark overflow-hidden"
-                >
-                  {/* Table Header */}
-                  <View className="flex-row items-center bg-slate-50 dark:bg-slate-800/60 p-3.5 border-b border-border-input-light dark:border-border-input-dark">
-                    <Text className="flex-1 font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
-                      Nombre
-                    </Text>
-                    <Text className="w-16 text-center font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
-                      Meses
-                    </Text>
-                    <Text className="w-20 text-center font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
-                      Promedio
-                    </Text>
-                    <Text className="w-20 text-right font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
-                      Total
-                    </Text>
-                  </View>
-
-                  {/* Table Rows */}
-                  {data.pioneers.map((pioneer: RegularPioneerActivityItem, index: number) => {
-                    const isGreenHighlighted = pioneer.currentTotalHours > 599;
-                    const isLast = index === data.pioneers.length - 1;
-
-                    return (
-                      <View
-                        key={pioneer.id}
-                        className={`flex-row items-center p-3.5 ${!isLast ? "border-b border-border-input-light dark:border-border-input-dark" : ""} ${
-                          isGreenHighlighted ? "bg-green-50/80 dark:bg-green-950/30" : ""
-                        }`}
-                      >
-                        {/* Nombre */}
-                        <View className="flex-1 pr-2">
-                          <Text
-                            className={`font-semibold text-sm ${
-                              isGreenHighlighted
-                                ? "text-green-900 dark:text-green-200"
-                                : "text-text-main-light dark:text-text-main-dark"
-                            }`}
-                            numberOfLines={1}
-                          >
-                            {pioneer.firstName} {pioneer.lastName}
-                          </Text>
-                        </View>
-
-                        {/* Meses informados */}
-                        <View className="w-16 items-center">
-                          <Text
-                            className={`text-xs font-semibold ${
-                              isGreenHighlighted
-                                ? "text-green-800 dark:text-green-300"
-                                : "text-text-secondary-light dark:text-text-secondary-dark"
-                            }`}
-                          >
-                            {pioneer.reportedMonths}
-                          </Text>
-                        </View>
-
-                        {/* Promedio mensual */}
-                        <View className="w-20 items-center">
-                          <Text
-                            className={`text-xs font-semibold ${
-                              isGreenHighlighted
-                                ? "text-green-800 dark:text-green-300"
-                                : "text-text-secondary-light dark:text-text-secondary-dark"
-                            }`}
-                          >
-                            {pioneer.monthlyAverageHours}h
-                          </Text>
-                        </View>
-
-                        {/* Total Horas Actual */}
-                        <View className="w-20 items-end">
-                          {isGreenHighlighted ? (
-                            <View className="px-2 py-0.5 rounded-full bg-green-200/70 dark:bg-green-900/60 border border-green-300 dark:border-green-700">
-                              <Text className="font-bold text-xs text-green-800 dark:text-green-300">
+                {/* Tabla (desktop) / tarjetas (mobile) */}
+                {isMobile ? (
+                  <View
+                    style={styles.floatingCard}
+                    className="bg-card-light dark:bg-card-dark rounded-2xl border border-border-input-light dark:border-border-input-dark overflow-hidden"
+                  >
+                    {data.pioneers.map((pioneer: RegularPioneerActivityItem, index: number) => {
+                      const isGreenHighlighted = pioneer.currentTotalHours > 599;
+                      const isLast = index === data.pioneers.length - 1;
+                      return (
+                        <View
+                          key={pioneer.id}
+                          className={`p-4 ${!isLast ? "border-b border-border-input-light dark:border-border-input-dark" : ""} ${
+                            isGreenHighlighted ? "bg-green-50/80 dark:bg-green-950/30" : ""
+                          }`}
+                        >
+                          <View className="flex-row items-center justify-between gap-2 mb-2">
+                            <Text
+                              className={`flex-1 font-semibold text-sm ${
+                                isGreenHighlighted
+                                  ? "text-green-900 dark:text-green-200"
+                                  : "text-text-main-light dark:text-text-main-dark"
+                              }`}
+                              numberOfLines={1}
+                            >
+                              {pioneer.firstName} {pioneer.lastName}
+                            </Text>
+                            {isGreenHighlighted ? (
+                              <View className="px-2 py-0.5 rounded-full bg-green-200/70 dark:bg-green-900/60 border border-green-300 dark:border-green-700">
+                                <Text
+                                  className="font-bold text-xs text-green-800 dark:text-green-300"
+                                  style={{ fontVariant: ["tabular-nums"] }}
+                                >
+                                  {pioneer.currentTotalHours}h
+                                </Text>
+                              </View>
+                            ) : (
+                              <Text
+                                className="font-bold text-sm text-text-main-light dark:text-text-main-dark"
+                                style={{ fontVariant: ["tabular-nums"] }}
+                              >
                                 {pioneer.currentTotalHours}h
                               </Text>
+                            )}
+                          </View>
+                          <View className="flex-row items-center gap-4">
+                            <View className="flex-1">
+                              <Text className="text-[10px] uppercase tracking-wider text-text-secondary-light dark:text-text-secondary-dark font-semibold">
+                                Meses
+                              </Text>
+                              <Text
+                                className="text-sm font-semibold text-text-main-light dark:text-text-main-dark"
+                                style={{ fontVariant: ["tabular-nums"] }}
+                              >
+                                {pioneer.reportedMonths}
+                              </Text>
                             </View>
-                          ) : (
-                            <Text className="font-bold text-xs text-text-main-light dark:text-text-main-dark">
-                              {pioneer.currentTotalHours}h
-                            </Text>
-                          )}
+                            <View className="flex-1">
+                              <Text className="text-[10px] uppercase tracking-wider text-text-secondary-light dark:text-text-secondary-dark font-semibold">
+                                Promedio mensual
+                              </Text>
+                              <Text
+                                className="text-sm font-semibold text-text-main-light dark:text-text-main-dark"
+                                style={{ fontVariant: ["tabular-nums"] }}
+                              >
+                                {pioneer.monthlyAverageHours}h
+                              </Text>
+                            </View>
+                          </View>
                         </View>
-                      </View>
-                    );
-                  })}
-                </View>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <View
+                    style={styles.floatingCard}
+                    className="bg-card-light dark:bg-card-dark rounded-2xl border border-border-input-light dark:border-border-input-dark overflow-hidden"
+                  >
+                    <View className="flex-row items-center bg-slate-50 dark:bg-slate-800/60 p-3.5 border-b border-border-input-light dark:border-border-input-dark">
+                      <Text className="flex-1 font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
+                        Nombre
+                      </Text>
+                      <Text className="w-16 text-center font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
+                        Meses
+                      </Text>
+                      <Text className="w-20 text-center font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
+                        Promedio
+                      </Text>
+                      <Text className="w-20 text-right font-bold text-xs text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
+                        Total
+                      </Text>
+                    </View>
+
+                    {data.pioneers.map((pioneer: RegularPioneerActivityItem, index: number) => {
+                      const isGreenHighlighted = pioneer.currentTotalHours > 599;
+                      const isLast = index === data.pioneers.length - 1;
+
+                      return (
+                        <View
+                          key={pioneer.id}
+                          className={`flex-row items-center p-3.5 ${!isLast ? "border-b border-border-input-light dark:border-border-input-dark" : ""} ${
+                            isGreenHighlighted ? "bg-green-50/80 dark:bg-green-950/30" : ""
+                          }`}
+                        >
+                          <View className="flex-1 pr-2">
+                            <Text
+                              className={`font-semibold text-sm ${
+                                isGreenHighlighted
+                                  ? "text-green-900 dark:text-green-200"
+                                  : "text-text-main-light dark:text-text-main-dark"
+                              }`}
+                              numberOfLines={1}
+                            >
+                              {pioneer.firstName} {pioneer.lastName}
+                            </Text>
+                          </View>
+                          <View className="w-16 items-center">
+                            <Text
+                              className={`text-xs font-semibold ${
+                                isGreenHighlighted
+                                  ? "text-green-800 dark:text-green-300"
+                                  : "text-text-secondary-light dark:text-text-secondary-dark"
+                              }`}
+                              style={{ fontVariant: ["tabular-nums"] }}
+                            >
+                              {pioneer.reportedMonths}
+                            </Text>
+                          </View>
+                          <View className="w-20 items-center">
+                            <Text
+                              className={`text-xs font-semibold ${
+                                isGreenHighlighted
+                                  ? "text-green-800 dark:text-green-300"
+                                  : "text-text-secondary-light dark:text-text-secondary-dark"
+                              }`}
+                              style={{ fontVariant: ["tabular-nums"] }}
+                            >
+                              {pioneer.monthlyAverageHours}h
+                            </Text>
+                          </View>
+                          <View className="w-20 items-end">
+                            {isGreenHighlighted ? (
+                              <View className="px-2 py-0.5 rounded-full bg-green-200/70 dark:bg-green-900/60 border border-green-300 dark:border-green-700">
+                                <Text className="font-bold text-xs text-green-800 dark:text-green-300">
+                                  {pioneer.currentTotalHours}h
+                                </Text>
+                              </View>
+                            ) : (
+                              <Text className="font-bold text-xs text-text-main-light dark:text-text-main-dark">
+                                {pioneer.currentTotalHours}h
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
 
                 {/* Legend */}
                 <View className="flex-row items-center gap-2 px-1 pt-1">
@@ -567,6 +627,6 @@ export default function RegularPioneersActivityScreen() {
           )}
         </View>
       </ScrollView>
-    </ThemedView>
+    </View>
   );
 }

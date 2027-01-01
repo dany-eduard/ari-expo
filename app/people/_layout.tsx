@@ -13,27 +13,14 @@ export default function PeopleLayout() {
           presentation: "modal",
         }}
       />
-      <Stack.Screen
-        name="[id]"
-        options={{
-          animation: "slide_from_bottom",
-          presentation: "card",
-        }}
-      />
+      <Stack.Screen name="[id]" />
       <Stack.Screen
         name="[id]/reports/new"
         options={{
-          animation: "slide_from_bottom",
           presentation: "modal",
         }}
       />
-      <Stack.Screen
-        name="[id]/reports/record"
-        options={{
-          animation: "slide_from_left",
-          presentation: "modal",
-        }}
-      />
+      <Stack.Screen name="[id]/reports/record" />
     </Stack>
   );
 }

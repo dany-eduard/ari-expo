@@ -1,9 +1,5 @@
-import { ActivityIndicator, View } from "react-native";
+import { LoadingState } from "./state-view";
 
-export function Loading() {
-  return (
-    <View className="flex-1 items-center justify-center py-20">
-      <ActivityIndicator size="large" color="#2563eb" />
-    </View>
-  );
+export function Loading({ label }: { label?: string }) {
+  return <LoadingState label={label} />;
 }

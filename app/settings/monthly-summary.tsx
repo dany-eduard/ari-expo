@@ -1,33 +1,15 @@
 import { useSession } from "@/components/ctx";
-import { ThemedView } from "@/components/themed-view";
+import { Card } from "@/components/ui/card";
+import { Icon } from "@/components/ui/icon";
+import { AppHeader } from "@/components/ui/screen";
+import { ErrorState, LoadingState } from "@/components/ui/state-view";
+import { useResponsive } from "@/hooks/use-responsive";
 import { reportService } from "@/services/report.service";
 import { ReportCongregationHome } from "@/types/report.types";
 import { getInitialPeriod } from "@/utils/date.utils";
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-const styles = StyleSheet.create({
-  floatingCard: {
-    ...Platform.select({
-      ios: {
-        boxShadow: "0 2px 8px rgba(0, 0, 0, 0.05)",
-      },
-      android: {
-        elevation: 2,
-      },
-      web: {
-        boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
-      },
-    }),
-  },
-});
-
-const MaterialIcon = ({ name, size = 24, color, className }: { name: string; size?: number; color?: string; className?: string }) => {
-  return <MaterialIcons name={name as any} size={size} color={color} className={className} />;
-};
+import { ScrollView, Text, TouchableOpacity, View } from "react-native";
 
 const MONTHS = [
   { label: "Enero", value: 1 },
@@ -46,15 +28,14 @@ const MONTHS = [
 
 export default function MonthlySummaryScreen() {
   const { user } = useSession();
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const isSmallScreen = width < 560;
+  const { isMobile } = useResponsive();
 
   const initialPeriod = getInitialPeriod();
   const [selectedMonth, setSelectedMonth] = useState(initialPeriod.month - 1);
   const [selectedYear, setSelectedYear] = useState(initialPeriod.year);
   const [homeData, setHomeData] = useState<ReportCongregationHome | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
 
   const years = Array.from({ length: 2 }, (_, i) => new Date().getFullYear() - 1 + i);
 
@@ -62,6 +43,7 @@ export default function MonthlySummaryScreen() {
     if (!user?.congregation_id) return;
     try {
       setIsLoading(true);
+      setHasError(false);
       const data = await reportService.getReportCongregationHome({
         congregation_id: user.congregation_id,
         year: selectedYear,
@@ -70,6 +52,7 @@ export default function MonthlySummaryScreen() {
       setHomeData(data);
     } catch (error) {
       console.error("Error fetching monthly summary:", error);
+      setHasError(true);
     } finally {
       setIsLoading(false);
     }
@@ -81,215 +64,257 @@ export default function MonthlySummaryScreen() {
 
   const getPercentage = () => {
     if (!homeData || homeData.expected_reports === 0) return 0;
-    return (homeData.registered_reports / homeData.expected_reports) * 100;
+    return Math.min(100, Math.max(0, (homeData.registered_reports / homeData.expected_reports) * 100));
   };
 
   const getMonthName = (month: number) => {
     return MONTHS.find((m) => m.value === month)?.label || "";
   };
 
-  return (
-    <ThemedView className="flex-1">
-      {/* Header */}
-      <View
-        className="z-50 bg-background-light dark:bg-card-dark border-b border-border-input-light dark:border-border-input-dark"
-        style={{ paddingTop: insets.top + 14 }}
-      >
-        <View className="flex-row items-center px-4 pb-4 gap-4">
-          <TouchableOpacity
-            onPress={() => router.back()}
-            className="w-10 h-10 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800"
+  const filterChipClass = (active: boolean) =>
+    `min-h-[44px] px-4 rounded-xl border items-center justify-center ${
+      active
+        ? "bg-primary border-primary"
+        : "bg-card-light dark:bg-card-dark border-border-input-light dark:border-border-input-dark active:bg-surface-input-light dark:active:bg-slate-800"
+    }`;
+
+  const renderMonthChips = () =>
+    MONTHS.map((m) => {
+      const active = selectedMonth === m.value;
+      return (
+        <TouchableOpacity
+          key={m.value}
+          onPress={() => setSelectedMonth(m.value)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: active }}
+          className={filterChipClass(active)}
+        >
+          <Text
+            className={`text-sm font-semibold ${
+              active ? "text-white" : "text-text-secondary-light dark:text-text-secondary-dark"
+            }`}
           >
-            <MaterialIcon name="arrow-back" size={24} color="#64748b" className="dark:text-slate-400" />
-          </TouchableOpacity>
-          <Text className="text-xl font-bold text-text-main-light dark:text-text-main-dark">Resumen mensual</Text>
-        </View>
+            {m.label}
+          </Text>
+        </TouchableOpacity>
+      );
+    });
 
-        {/* Filters */}
-        <View className="px-4 pb-4 flex-row gap-3">
-          <View className="flex-1">
-            <Text className="text-[10px] font-bold text-text-secondary-light dark:text-text-secondary-dark uppercase mb-1 ml-1">Mes</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="gap-2">
+  return (
+    <View className="flex-1 bg-background-light dark:bg-background-dark">
+      <AppHeader widthClass="max-w-3xl" title="Resumen mensual" onBack={() => router.back()} />
+
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 32 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View className="max-w-3xl mx-auto w-full px-4 pt-4 gap-5">
+          {/* Filtros */}
+          <Card className="p-4 gap-4">
+            <View className="gap-2">
+              <Text className="text-[11px] font-bold text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
+                Mes
+              </Text>
+              {isMobile ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="flex-row gap-2">{renderMonthChips()}</View>
+                </ScrollView>
+              ) : (
+                <View className="flex-row flex-wrap gap-2">{renderMonthChips()}</View>
+              )}
+            </View>
+            <View className="gap-2">
+              <Text className="text-[11px] font-bold text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
+                Año
+              </Text>
               <View className="flex-row gap-2">
-                {MONTHS.map((m) => (
-                  <TouchableOpacity
-                    key={m.value}
-                    onPress={() => setSelectedMonth(m.value)}
-                    className={`px-4 py-2 rounded-xl border ${selectedMonth === m.value ? "bg-primary border-primary" : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"}`}
-                  >
-                    <Text
-                      className={`text-xs font-bold ${selectedMonth === m.value ? "text-white" : "text-text-secondary-light dark:text-text-secondary-dark"}`}
+                {years.map((y) => {
+                  const active = selectedYear === y;
+                  return (
+                    <TouchableOpacity
+                      key={y}
+                      onPress={() => setSelectedYear(y)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      className={`${filterChipClass(active)} flex-1`}
                     >
-                      {m.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                      <Text
+                        className={`text-sm font-semibold ${active ? "text-white" : "text-text-secondary-light dark:text-text-secondary-dark"}`}
+                        style={{ fontVariant: ["tabular-nums"] }}
+                      >
+                        {y}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            </ScrollView>
-          </View>
-        </View>
-        <View className="px-4 pb-4">
-          <Text className="text-[10px] font-bold text-text-secondary-light dark:text-text-secondary-dark uppercase mb-1 ml-1">Año</Text>
-          <View className="flex-row gap-2">
-            {years.map((y) => (
-              <TouchableOpacity
-                key={y}
-                onPress={() => setSelectedYear(y)}
-                className={`px-4 py-2 rounded-xl border ${selectedYear === y ? "bg-primary border-primary" : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"}`}
-              >
-                <Text
-                  className={`text-xs font-bold ${selectedYear === y ? "text-white" : "text-text-secondary-light dark:text-text-secondary-dark"}`}
-                >
-                  {y}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      </View>
+            </View>
+          </Card>
 
-      <ScrollView className="flex-1" contentContainerStyle={{ padding: 16 }}>
-        {isLoading ? (
-          <View className="flex-1 items-center justify-center py-20">
-            <ActivityIndicator size="large" color="#2563eb" />
-          </View>
-        ) : (
-          <View className="max-w-2xl mx-auto w-full gap-6">
-            {/* Reports Card */}
-            <View className="overflow-hidden rounded-2xl bg-sky-500 p-6 shadow-xl relative border border-sky-400/20">
-              <View
-                className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 bg-white/10 rounded-full"
-                style={{ transform: [{ scale: 1.5 }] }}
-              />
-              <View
-                className="absolute bottom-0 left-0 -ml-12 -mb-12 w-48 h-48 bg-sky-300/20 rounded-full"
-                style={{ transform: [{ scale: 1.2 }] }}
-              />
-
-              <View className="z-10">
-                <Text className="text-white text-[10px] font-bold uppercase tracking-widest mb-1">
-                  Resumen de {getMonthName(selectedMonth)} {selectedYear}
-                </Text>
-                <View className="flex-row items-baseline mb-4">
-                  <Text className="text-white text-4xl font-bold">
-                    {homeData?.registered_reports} de {homeData?.expected_reports}{" "}
+          {isLoading ? (
+            <LoadingState />
+          ) : hasError ? (
+            <ErrorState
+              title="No se pudo cargar el resumen mensual"
+              description="Revisa tu conexión e inténtalo de nuevo."
+              onRetry={fetchSummary}
+            />
+          ) : (
+            <>
+              {/* Hero */}
+              <View className="overflow-hidden rounded-2xl bg-primary p-5 relative">
+                <View className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 bg-white/10 rounded-full" />
+                <View className="absolute bottom-0 left-0 -ml-12 -mb-12 w-48 h-48 bg-white/10 rounded-full" />
+                <View className="z-10">
+                  <Text className="text-blue-100 text-[11px] font-bold uppercase tracking-widest mb-1">
+                    Resumen de {getMonthName(selectedMonth)} {selectedYear}
                   </Text>
-                  <Text className="text-sky-100 ml-1 text-lg font-medium">informes</Text>
-                </View>
+                  <View className="flex-row items-baseline mb-3 flex-wrap">
+                    <Text className="text-white text-4xl font-bold">
+                      {homeData?.registered_reports ?? 0} de {homeData?.expected_reports ?? 0}
+                    </Text>
+                    <Text className="text-blue-100 ml-2 text-base font-medium">informes</Text>
+                  </View>
 
-                <View className="gap-2">
-                  <View className="flex-row justify-between items-center">
-                    <Text className="text-[10px] text-sky-100 font-bold uppercase">Progreso del registro</Text>
-                    <Text className="text-xs text-white font-bold">{getPercentage().toFixed(0)}%</Text>
-                  </View>
-                  <View className="h-2.5 w-full bg-black/20 rounded-full overflow-hidden border border-white/10">
-                    <View className="h-full bg-white rounded-full" style={{ width: `${getPercentage()}%` }} />
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            {/* Predication Summary Section */}
-            <View className="gap-4">
-              <Text className="text-lg font-bold text-text-main-light dark:text-text-main-dark">Resumen de predicación</Text>
-              <View className={`flex-row flex-wrap gap-2 pb-3 ${isSmallScreen ? "flex-col" : "flex-row"}`}>
-                {/* Publicadores */}
-                <View
-                  style={styles.floatingCard}
-                  className={`${isSmallScreen ? "w-full" : "flex-1"} rounded-xl p-4 bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark`}
-                >
-                  <View className="flex-row items-center gap-2 mb-3">
-                    <View className="p-2 bg-blue-50 dark:bg-blue-900/30 rounded-lg">
-                      <MaterialIcon name="description" size={18} color="#3b82f6" />
-                    </View>
-                    <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">Publicadores</Text>
-                  </View>
-                  <View className="gap-2">
+                  <View className="gap-1.5">
                     <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Informes</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.publishers?.reports || 0}
+                      <Text className="text-[11px] text-blue-100 font-bold uppercase tracking-wider">
+                        Progreso del registro
                       </Text>
+                      <Text className="text-xs text-white font-bold">{getPercentage().toFixed(0)}%</Text>
                     </View>
-                    <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Cursos bíblicos</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.publishers?.bible_courses || 0}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Auxiliares */}
-                <View
-                  style={styles.floatingCard}
-                  className={`${isSmallScreen ? "w-full" : "flex-1"} rounded-xl p-4 bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark`}
-                >
-                  <View className="flex-row items-center gap-2 mb-3">
-                    <View className="p-2 bg-amber-50 dark:bg-amber-900/30 rounded-lg">
-                      <MaterialIcon name="access-time" size={18} color="#f59e0b" />
-                    </View>
-                    <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">Auxiliares</Text>
-                  </View>
-                  <View className="gap-2">
-                    <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Informes</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.auxiliary_pioneers?.reports || 0}
-                      </Text>
-                    </View>
-                    <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Horas</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.auxiliary_pioneers?.hours || 0}
-                      </Text>
-                    </View>
-                    <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Cursos bíblicos</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.auxiliary_pioneers?.bible_courses || 0}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Regulares */}
-                <View
-                  style={styles.floatingCard}
-                  className={`${isSmallScreen ? "w-full" : "flex-1"} rounded-xl p-4 bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark`}
-                >
-                  <View className="flex-row items-center gap-2 mb-3">
-                    <View className="p-2 bg-teal-50 dark:bg-teal-900/30 rounded-lg">
-                      <MaterialIcon name="verified" size={18} color="#14b8a6" />
-                    </View>
-                    <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">Regulares</Text>
-                  </View>
-                  <View className="gap-2">
-                    <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Informes</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.regular_pioneers?.reports || 0}
-                      </Text>
-                    </View>
-                    <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Horas</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.regular_pioneers?.hours || 0}
-                      </Text>
-                    </View>
-                    <View className="flex-row justify-between items-center">
-                      <Text className="text-text-secondary-light dark:text-text-secondary-dark text-xs">Cursos bíblicos</Text>
-                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                        {homeData?.summary?.regular_pioneers?.bible_courses || 0}
-                      </Text>
+                    <View className="h-2.5 w-full bg-white/25 rounded-full overflow-hidden">
+                      <View className="h-full bg-white rounded-full" style={{ width: `${getPercentage()}%` }} />
                     </View>
                   </View>
                 </View>
               </View>
-            </View>
-          </View>
-        )}
+
+              {/* Resumen de predicación */}
+              <View className="gap-3">
+                <Text className="text-lg font-bold text-text-main-light dark:text-text-main-dark">
+                  Resumen de predicación
+                </Text>
+                <View style={{ flexDirection: isMobile ? "column" : "row", gap: 10 }}>
+                  <Card className="flex-1 p-4">
+                    <View className="flex-row items-center gap-2 mb-2.5">
+                      <View className="p-1.5 bg-primary/10 rounded-lg">
+                        <Icon name="description" size={18} tone="primary" decorative />
+                      </View>
+                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
+                        Publicadores
+                      </Text>
+                    </View>
+                    <View className="gap-1">
+                      <View className="flex-row justify-between items-center py-1">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Informes</Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.publishers?.reports || 0}
+                        </Text>
+                      </View>
+                      <View className="flex-row justify-between items-center py-1 border-t border-slate-100 dark:border-slate-800">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                          Cursos bíblicos
+                        </Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.publishers?.bible_courses || 0}
+                        </Text>
+                      </View>
+                    </View>
+                  </Card>
+
+                  <Card className="flex-1 p-4">
+                    <View className="flex-row items-center gap-2 mb-2.5">
+                      <View className="p-1.5 bg-amber-50 dark:bg-amber-900/30 rounded-lg">
+                        <Icon name="schedule" size={18} tone="warning" decorative />
+                      </View>
+                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">Auxiliares</Text>
+                    </View>
+                    <View className="gap-1">
+                      <View className="flex-row justify-between items-center py-1">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Informes</Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.auxiliary_pioneers?.reports || 0}
+                        </Text>
+                      </View>
+                      <View className="flex-row justify-between items-center py-1 border-t border-slate-100 dark:border-slate-800">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Horas</Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.auxiliary_pioneers?.hours || 0}
+                        </Text>
+                      </View>
+                      <View className="flex-row justify-between items-center py-1 border-t border-slate-100 dark:border-slate-800">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                          Cursos bíblicos
+                        </Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.auxiliary_pioneers?.bible_courses || 0}
+                        </Text>
+                      </View>
+                    </View>
+                  </Card>
+
+                  <Card className="flex-1 p-4">
+                    <View className="flex-row items-center gap-2 mb-2.5">
+                      <View className="p-1.5 bg-green-100 dark:bg-green-900/30 rounded-lg">
+                        <Icon name="verified" size={18} tone="success" decorative />
+                      </View>
+                      <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">Regulares</Text>
+                    </View>
+                    <View className="gap-1">
+                      <View className="flex-row justify-between items-center py-1">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Informes</Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.regular_pioneers?.reports || 0}
+                        </Text>
+                      </View>
+                      <View className="flex-row justify-between items-center py-1 border-t border-slate-100 dark:border-slate-800">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Horas</Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.regular_pioneers?.hours || 0}
+                        </Text>
+                      </View>
+                      <View className="flex-row justify-between items-center py-1 border-t border-slate-100 dark:border-slate-800">
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                          Cursos bíblicos
+                        </Text>
+                        <Text
+                          className="text-sm font-bold text-text-main-light dark:text-text-main-dark"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {homeData?.summary?.regular_pioneers?.bible_courses || 0}
+                        </Text>
+                      </View>
+                    </View>
+                  </Card>
+                </View>
+              </View>
+            </>
+          )}
+        </View>
       </ScrollView>
-    </ThemedView>
+    </View>
   );
 }

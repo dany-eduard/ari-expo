@@ -1,26 +1,29 @@
 import { ShowAlert } from "@/components/alert";
 import { useSession } from "@/components/ctx";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Icon } from "@/components/ui/icon";
+import { AppHeader } from "@/components/ui/screen";
 import { Loading } from "@/components/ui/loading";
+import { useThemeColors } from "@/hooks/use-theme-colors";
 import { personService } from "@/services/person.service";
 import { publisherReportService } from "@/services/publisher-report.service";
 import { Person } from "@/types/person.types";
 import { PublisherReport } from "@/types/publisher-report.types";
 import { getInitialPeriod } from "@/utils/date.utils";
-import { MaterialIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
-  Modal,
-  Pressable,
+  Platform,
   ScrollView,
   Switch,
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,41 +42,87 @@ const SelectionModal = ({
   onSelect: (value: string) => void;
   title: string;
   currentValue: string;
-}) => (
-  <Modal animationType="fade" transparent={true} visible={visible} onRequestClose={onClose}>
-    <View className="flex-1 bg-black/40 justify-end">
-      <Pressable className="flex-1" onPress={onClose} />
-      <View className="bg-background-light dark:bg-background-dark rounded-t-3xl overflow-hidden pb-8 max-h-[70%]">
-        <View className="p-5 border-b border-border-input-light dark:border-border-input-dark flex-row items-center justify-between">
-          <Text className="text-text-main-light dark:text-text-main-dark text-lg font-bold">{title}</Text>
-          <TouchableOpacity onPress={onClose} className="p-1">
-            <MaterialIcons name="close" size={24} color="#64748b" className="dark:text-slate-400" />
-          </TouchableOpacity>
+}) => {
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    if (visible) setQuery("");
+  }, [visible]);
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return options;
+    return options.filter((opt) => opt.label.toLowerCase().includes(term));
+  }, [options, query]);
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose} title={title}>
+      {options.length > 5 && (
+        <View className="px-4 pt-3 pb-1">
+          <View className="flex-row items-center rounded-xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark px-3 h-11">
+            <Icon name="search" size={20} tone="muted" decorative />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Buscar…"
+              placeholderTextColor="#94a3b8"
+              autoCapitalize="none"
+              autoCorrect={false}
+              className="flex-1 ml-2 text-base text-text-main-light dark:text-text-main-dark py-0"
+              accessibilityLabel={`Buscar ${title}`}
+            />
+            {query.length > 0 && (
+              <TouchableOpacity
+                onPress={() => setQuery("")}
+                className="w-11 h-11 items-center justify-center -mr-2"
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar búsqueda"
+              >
+                <Icon name="close" size={18} tone="muted" decorative />
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-        <FlatList
-          data={options}
-          keyExtractor={(item) => item.value}
-          renderItem={({ item }) => (
+      )}
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => String(item.value)}
+        keyboardShouldPersistTaps="handled"
+        style={{ maxHeight: 360 }}
+        ListEmptyComponent={
+          <View className="py-10 items-center">
+            <Text className="text-sm text-text-secondary-light dark:text-text-secondary-dark">Sin resultados</Text>
+          </View>
+        }
+        renderItem={({ item }) => {
+          const selected = String(item.value) === String(currentValue);
+          return (
             <TouchableOpacity
               onPress={() => {
                 onSelect(item.value);
                 onClose();
               }}
-              className={`p-5 flex-row items-center justify-between ${item.value === currentValue ? "bg-primary/5 dark:bg-primary/10" : ""}`}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              className={`min-h-[52px] px-5 py-3 flex-row items-center justify-between border-b border-slate-50 dark:border-slate-800 ${
+                selected ? "bg-primary/5 dark:bg-primary/10" : "active:bg-slate-50 dark:active:bg-slate-800"
+              }`}
             >
               <Text
-                className={`text-base ${item.value === currentValue ? "text-primary font-bold" : "text-text-main-light dark:text-text-main-dark"}`}
+                className={`flex-1 text-base ${
+                  selected ? "text-primary font-semibold" : "text-text-main-light dark:text-text-main-dark"
+                }`}
               >
                 {item.label}
               </Text>
-              {item.value === currentValue && <MaterialIcons name="check-circle" size={24} color="#2563eb" />}
+              {selected && <Icon name="check-circle" size={22} tone="primary" decorative />}
             </TouchableOpacity>
-          )}
-        />
-      </View>
-    </View>
-  </Modal>
-);
+          );
+        }}
+      />
+    </BottomSheet>
+  );
+};
 
 const months = [
   { label: "Enero", value: "01" },
@@ -128,7 +177,6 @@ const formatDateCreatedAt = (date: string) => {
 };
 
 const years = getYearOptions();
-const now = new Date();
 
 export default function NewReportScreen() {
   const { user } = useSession();
@@ -138,7 +186,7 @@ export default function NewReportScreen() {
     mode?: string;
   }>();
   const insets = useSafeAreaInsets();
-  const colorScheme = useColorScheme();
+  const colors = useThemeColors();
 
   const isEditMode = mode === "edit";
   const [modalType, setModalType] = useState<"publisher" | "month" | "year" | null>(null);
@@ -147,8 +195,8 @@ export default function NewReportScreen() {
   const [people, setPeople] = useState<Person[]>([]);
   const [isRegularPioneer, setIsRegularPioneer] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingReports, setIsLoadingReports] = useState(false);
-  const [existingReport, setExistingReport] = useState<PublisherReport | null>(null);
 
   const { month, year } = getInitialPeriod(20);
 
@@ -171,14 +219,14 @@ export default function NewReportScreen() {
     if (!user?.congregation_id) return;
     setIsLoading(true);
     try {
-      const people = await personService.getPersonsByCongregationId(user.congregation_id);
-      people.sort((a: Person, b: Person) => a.last_name.localeCompare(b.last_name));
-      const publishers = people.map((person: Person) => ({
+      const peopleData = await personService.getPersonsByCongregationId(user.congregation_id);
+      peopleData.sort((a: Person, b: Person) => a.last_name.localeCompare(b.last_name));
+      const publisherOptions = peopleData.map((person: Person) => ({
         label: person.first_name.trim() + " " + person.last_name.trim(),
-        value: person.id,
+        value: String(person.id),
       }));
-      setPublishers(publishers);
-      setPeople(people);
+      setPublishers(publisherOptions);
+      setPeople(peopleData);
     } catch (error) {
       console.error("Error fetching people:", error);
     } finally {
@@ -190,12 +238,12 @@ export default function NewReportScreen() {
     if (!user?.congregation_id || !id || Number(id) === 0) return;
     setIsLoadingReports(true);
     try {
-      const reports = await publisherReportService.getPublisherReportsByPersonId({
+      const data = await publisherReportService.getPublisherReportsByPersonId({
         person_id: id!,
         limit: 3,
         order: "desc",
       });
-      setReports(reports);
+      setReports(data);
     } catch (error) {
       console.error("Error fetching reports:", error);
     } finally {
@@ -204,8 +252,9 @@ export default function NewReportScreen() {
   }, [user?.congregation_id, id]);
 
   const handleCreate = async () => {
+    if (isSubmitting) return;
     try {
-      setIsLoading(true);
+      setIsSubmitting(true);
       await publisherReportService.createPublisherReport({
         person_id: +formData.publisherId,
         year: +formData.year,
@@ -216,20 +265,20 @@ export default function NewReportScreen() {
         notes: formData.remarks,
         is_auxiliary_pioneer: formData.isAuxiliaryPioneer,
       });
-      ShowAlert("Éxito", "Reporte creado exitosamente");
+      ShowAlert("Éxito", "Informe creado exitosamente");
       router.back();
     } catch (error: any) {
       console.error("Error creating report:", error);
-      ShowAlert("Error", error?.message || "No se pudo crear el reporte");
+      ShowAlert("Error", error?.message || "No se pudo crear el informe");
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
   };
 
   const handleUpdate = async () => {
-    if (!reportId) return;
+    if (!reportId || isSubmitting) return;
     try {
-      setIsLoading(true);
+      setIsSubmitting(true);
       await publisherReportService.updatePublisherReport(+reportId, {
         person_id: +formData.publisherId,
         year: +formData.year,
@@ -244,9 +293,9 @@ export default function NewReportScreen() {
       router.back();
     } catch (error: any) {
       console.error("Error updating report:", error);
-      ShowAlert("Error", error?.message || "No se pudo actualizar el reporte");
+      ShowAlert("Error", error?.message || "No se pudo actualizar el informe");
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
   };
 
@@ -255,7 +304,6 @@ export default function NewReportScreen() {
     try {
       setIsLoading(true);
       const report = await publisherReportService.getPublisherReportById(reportId);
-      setExistingReport(report);
       setFormData({
         publisherId: report.person_id?.toString() || id!,
         month: report.month?.toString().padStart(2, "0") || month.toString().padStart(2, "0"),
@@ -268,7 +316,7 @@ export default function NewReportScreen() {
       });
     } catch (error: any) {
       console.error("Error loading report:", error);
-      ShowAlert("Error", error?.message || "No se pudo cargar el reporte");
+      ShowAlert("Error", error?.message || "No se pudo cargar el informe");
     } finally {
       setIsLoading(false);
     }
@@ -301,7 +349,6 @@ export default function NewReportScreen() {
 
   return (
     <View className="flex-1 bg-background-light dark:bg-background-dark">
-      {/* Selection Modals */}
       <SelectionModal
         visible={modalType === "publisher"}
         onClose={() => setModalType(null)}
@@ -330,49 +377,48 @@ export default function NewReportScreen() {
         onSelect={(val) => handleChange("year", val)}
       />
 
-      {/* Header */}
-      <View
-        className="bg-background-light/95 dark:bg-card-dark/95 border-b border-border-input-light dark:border-border-input-dark z-50"
-        style={{ paddingTop: insets.top }}
-      >
-        <View className="flex-row items-center justify-between px-4 h-[60px] relative">
-          <TouchableOpacity onPress={() => router.back()} className="flex items-center active:opacity-60 z-10">
-            <Text className="text-primary text-[17px] font-normal">Cancelar</Text>
-          </TouchableOpacity>
-          <View className="absolute top-0 left-0 right-0 bottom-0 items-center justify-center" pointerEvents="none">
-            <Text
-              className="text-[17px] font-semibold text-center text-text-main-light dark:text-text-main-dark w-full max-w-[200px]"
-              numberOfLines={1}
-            >
-              {isEditMode ? "Editar Informe" : "Informe Mensual"}
-            </Text>
-          </View>
-          <View className="w-[70px]" />
-        </View>
-      </View>
+      <AppHeader
+        widthClass="max-w-2xl"
+        title={isEditMode ? "Editar informe" : "Informe mensual"}
+        onBack={() => router.back()}
+        backLabel="Cancelar"
+      />
 
-      <KeyboardAvoidingView behavior="position" className="flex-1">
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
-          <View className="flex-col gap-6">
-            {/* Periodo y Publicador */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        className="flex-1"
+      >
+        <ScrollView
+          contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View className="w-full max-w-2xl mx-auto flex-col gap-5">
+            {/* Periodo y publicador */}
             <View className="flex-col gap-2">
-              <Text className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
-                Periodo y Publicador
+              <Text className="text-xs font-semibold text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
+                Periodo y publicador
               </Text>
 
-              <View className="flex-col bg-card-light dark:bg-card-dark rounded-xl overflow-hidden shadow-sm border border-border-input-light dark:border-border-input-dark divide-y divide-border-input-light dark:divide-border-input-dark">
-                {/* Publisher */}
+              <Card padded={false} className="overflow-hidden">
                 <TouchableOpacity
                   onPress={() => !isEditMode && setModalType("publisher")}
                   activeOpacity={isEditMode ? 1 : 0.7}
-                  className={`relative flex-row items-center p-4 ${isEditMode ? "opacity-60" : "hover:bg-gray-50"}`}
                   disabled={isEditMode}
+                  accessibilityRole="button"
+                  accessibilityLabel="Seleccionar publicador"
+                  accessibilityState={{ disabled: isEditMode }}
+                  className={`relative flex-row items-center p-4 min-h-[64px] ${
+                    isEditMode ? "opacity-60" : "active:bg-slate-50 dark:active:bg-slate-800/50"
+                  }`}
                 >
-                  <MaterialIcons name="person" size={24} color="#9ca3af" style={{ marginRight: 12 }} />
-                  <View className="flex-1">
-                    <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark block mb-0.5">Publicador</Text>
+                  <Icon name="person" size={24} tone="muted" decorative />
+                  <View className="flex-1 ml-3 min-w-0">
+                    <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark mb-0.5">
+                      Publicador
+                    </Text>
                     {currentPublisher?.first_name ? (
-                      <Text className="text-base font-medium text-text-main-light dark:text-text-main-dark">
+                      <Text numberOfLines={1} className="text-base font-medium text-text-main-light dark:text-text-main-dark">
                         {currentPublisher?.first_name?.trim() + " " + currentPublisher?.last_name?.trim()}
                       </Text>
                     ) : (
@@ -381,186 +427,218 @@ export default function NewReportScreen() {
                       </Text>
                     )}
                   </View>
-                  {!isEditMode && <MaterialIcons name="expand-more" size={24} color="#9ca3af" />}
+                  {!isEditMode && <Icon name="expand-more" size={24} tone="muted" decorative />}
                 </TouchableOpacity>
 
-                {/* Period Row */}
-                <View className="flex-row divide-x divide-gray-100">
+                <View className="flex-row border-t border-border-input-light dark:border-border-input-dark">
                   <TouchableOpacity
                     onPress={() => !isEditMode && setModalType("month")}
                     activeOpacity={isEditMode ? 1 : 0.7}
-                    className={`relative flex-1 flex-row items-center p-4 ${isEditMode ? "opacity-60" : ""}`}
                     disabled={isEditMode}
+                    accessibilityRole="button"
+                    accessibilityLabel="Seleccionar mes"
+                    accessibilityState={{ disabled: isEditMode }}
+                    className={`flex-1 flex-row items-center p-4 min-h-[64px] border-r border-border-input-light dark:border-border-input-dark ${
+                      isEditMode ? "opacity-60" : "active:bg-slate-50 dark:active:bg-slate-800/50"
+                    }`}
                   >
-                    <MaterialIcons name="calendar-today" size={24} color="#9ca3af" style={{ marginRight: 12 }} />
-                    <View className="flex-1">
-                      <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark block mb-0.5">Mes</Text>
-                      <Text className="text-base font-medium text-text-main-light dark:text-text-main-dark">{currentMonth}</Text>
+                    <Icon name="calendar-today" size={24} tone="muted" decorative />
+                    <View className="flex-1 ml-3">
+                      <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark mb-0.5">Mes</Text>
+                      <Text className="text-base font-medium text-text-main-light dark:text-text-main-dark">
+                        {currentMonth}
+                      </Text>
                     </View>
+                    {!isEditMode && <Icon name="expand-more" size={22} tone="muted" decorative />}
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     onPress={() => !isEditMode && setModalType("year")}
                     activeOpacity={isEditMode ? 1 : 0.7}
-                    className={`relative w-1/3 flex-row items-center p-4 ${isEditMode ? "opacity-60" : ""}`}
                     disabled={isEditMode}
+                    accessibilityRole="button"
+                    accessibilityLabel="Seleccionar año"
+                    accessibilityState={{ disabled: isEditMode }}
+                    className={`w-[38%] flex-row items-center p-4 min-h-[64px] ${
+                      isEditMode ? "opacity-60" : "active:bg-slate-50 dark:active:bg-slate-800/50"
+                    }`}
                   >
                     <View className="flex-1">
-                      <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark block mb-0.5">Año</Text>
-                      <Text className="text-base font-medium text-text-main-light dark:text-text-main-dark">{formData.year}</Text>
+                      <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark mb-0.5">Año</Text>
+                      <Text className="text-base font-medium text-text-main-light dark:text-text-main-dark">
+                        {formData.year}
+                      </Text>
                     </View>
-                    {!isEditMode && <MaterialIcons name="expand-more" size={24} color="#9ca3af" />}
+                    {!isEditMode && <Icon name="expand-more" size={22} tone="muted" decorative />}
                   </TouchableOpacity>
                 </View>
 
-                {/* Aux Pioneer or Regular Pioneer */}
                 <TouchableOpacity
                   onPress={() => handleChange("isAuxiliaryPioneer", !formData.isAuxiliaryPioneer)}
                   activeOpacity={0.7}
                   disabled={isRegularPioneer}
-                  className="relative flex-row items-center justify-between p-4"
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: isRegularPioneer ? true : formData.isAuxiliaryPioneer, disabled: isRegularPioneer }}
+                  className="relative flex-row items-center justify-between p-4 min-h-[64px] border-t border-border-input-light dark:border-border-input-dark"
                 >
                   <View className="flex-row items-center">
-                    <MaterialIcons
+                    <Icon
                       name="workspace-premium"
                       size={24}
-                      color={`${isRegularPioneer ? (currentPublisher?.sex === "MALE" ? "#2563eb" : "#f472b6") : "#9ca3af"}`}
-                      style={{ marginRight: 12 }}
+                      tone={isRegularPioneer ? "primary" : "muted"}
+                      decorative
                     />
-                    <View className="flex-col">
+                    <View className="flex-col ml-3">
                       <Text className="text-sm font-medium text-text-main-light dark:text-text-main-dark">
                         {isRegularPioneer ? "Precursor Regular" : "Precursor Auxiliar"}
                       </Text>
                       {!isRegularPioneer && (
-                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Marcar si aplica este mes</Text>
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                          Marcar si aplica este mes
+                        </Text>
                       )}
                     </View>
                   </View>
                   {!isRegularPioneer && (
                     <View
-                      className={`w-5 h-5 rounded border items-center justify-center ${formData.isAuxiliaryPioneer ? "bg-primary border-primary" : "border-border-input-light dark:border-border-input-dark"}`}
+                      className={`w-6 h-6 rounded-md border items-center justify-center ${
+                        formData.isAuxiliaryPioneer
+                          ? "bg-primary border-primary"
+                          : "border-border-input-light dark:border-border-input-dark"
+                      }`}
                     >
-                      {formData.isAuxiliaryPioneer && <MaterialIcons name="check" size={16} color="white" />}
+                      {formData.isAuxiliaryPioneer && <Icon name="check" size={16} color="#ffffff" decorative />}
                     </View>
                   )}
                 </TouchableOpacity>
-              </View>
+              </Card>
             </View>
 
-            {/* Actividad del Mes */}
+            {/* Actividad del mes */}
             <View className="flex-col gap-2">
-              <Text className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
-                Actividad del Mes
+              <Text className="text-xs font-semibold text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
+                Actividad del mes
               </Text>
 
-              <View className="bg-card-light dark:bg-card-dark rounded-2xl border border-border-input-light dark:border-border-input-dark shadow-sm overflow-hidden divide-y divide-border-input-light dark:divide-border-input-dark">
-                {/* Participation / Hours */}
+              <Card padded={false} className="overflow-hidden">
                 {isRegularPioneer || formData.isAuxiliaryPioneer ? (
-                  <View className="flex-row items-center justify-between p-5">
-                    <View className="flex-row items-center gap-4">
-                      <View className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-                        <MaterialIcons name="schedule" size={28} color="#2563eb" />
+                  <View className="flex-row items-center justify-between p-4 min-h-[76px]">
+                    <View className="flex-row items-center gap-3 flex-1 pr-3">
+                      <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center">
+                        <Icon name="schedule" size={24} tone="primary" decorative />
                       </View>
-                      <View>
-                        <Text className="text-base font-semibold text-text-main-light dark:text-text-main-dark block">
+                      <View className="flex-1">
+                        <Text className="text-base font-semibold text-text-main-light dark:text-text-main-dark">
                           Horas en el ministerio
                         </Text>
-                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Horas predicadas este mes</Text>
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                          Horas predicadas este mes
+                        </Text>
                       </View>
                     </View>
-                    <View className="bg-surface-input-light dark:bg-surface-input-dark rounded-lg px-2 w-20">
-                      <TextInput
-                        className="text-right font-bold text-lg text-text-main-light dark:text-text-main-dark p-2"
-                        keyboardType="numeric"
-                        placeholder="0"
-                        placeholderTextColor="#9ca3af80"
-                        value={formData.hours?.toString()}
-                        onChangeText={(val) => handleChange("hours", val)}
-                      />
-                    </View>
+                    <TextInput
+                      className="w-24 h-12 rounded-lg bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark text-right font-bold text-lg text-text-main-light dark:text-text-main-dark px-3"
+                      keyboardType="numeric"
+                      placeholder="0"
+                      placeholderTextColor="#94a3b880"
+                      value={formData.hours?.toString()}
+                      onChangeText={(val) => handleChange("hours", val)}
+                      accessibilityLabel="Horas en el ministerio"
+                    />
                   </View>
                 ) : (
                   <TouchableOpacity
-                    activeOpacity={0.8}
+                    activeOpacity={0.7}
                     onPress={() => handleChange("participated", !formData.participated)}
-                    className="flex-row items-center justify-between p-5 active:bg-gray-50"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: formData.participated }}
+                    className="flex-row items-center justify-between p-4 min-h-[76px] active:bg-slate-50 dark:active:bg-slate-800/50"
                   >
-                    <View className="flex-row items-center gap-4">
-                      <View className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-                        <MaterialIcons name="volunteer-activism" size={28} color="#2563eb" />
+                    <View className="flex-row items-center gap-3 flex-1 pr-3">
+                      <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center">
+                        <Icon name="volunteer-activism" size={24} tone="primary" decorative />
                       </View>
-                      <View>
-                        <Text className="text-base font-semibold text-text-main-light dark:text-text-main-dark block">
+                      <View className="flex-1">
+                        <Text className="text-base font-semibold text-text-main-light dark:text-text-main-dark">
                           Participó en el ministerio
                         </Text>
-                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">¿Predicó durante este mes?</Text>
+                        <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                          ¿Predicó durante este mes?
+                        </Text>
                       </View>
                     </View>
                     <Switch
                       trackColor={{
-                        false: colorScheme === "dark" ? "#334155" : "#e2e8f0",
+                        false: colors.isDark ? "#334155" : "#e2e8f0",
                         true: "#2563eb",
                       }}
                       thumbColor="#ffffff"
-                      ios_backgroundColor={colorScheme === "dark" ? "#334155" : "#e2e8f0"}
+                      ios_backgroundColor={colors.isDark ? "#334155" : "#e2e8f0"}
                       onValueChange={(val) => handleChange("participated", val)}
                       value={formData.participated}
                     />
                   </TouchableOpacity>
                 )}
 
-                {/* Bible Studies */}
-                <View className="flex-row items-center justify-between p-5">
-                  <View className="flex-row items-center gap-4">
-                    <View className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-                      <MaterialIcons name="menu-book" size={28} color="#2563eb" />
+                <View className="flex-row items-center justify-between p-4 min-h-[76px] border-t border-border-input-light dark:border-border-input-dark">
+                  <View className="flex-row items-center gap-3 flex-1 pr-3">
+                    <View className="w-11 h-11 rounded-full bg-primary/10 items-center justify-center">
+                      <Icon name="menu-book" size={24} tone="primary" decorative />
                     </View>
-                    <View>
-                      <Text className="text-base font-semibold text-text-main-light dark:text-text-main-dark block">Cursos bíblicos</Text>
-                      <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">Número de cursos de la Biblia</Text>
+                    <View className="flex-1">
+                      <Text className="text-base font-semibold text-text-main-light dark:text-text-main-dark">
+                        Cursos bíblicos
+                      </Text>
+                      <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                        Número de cursos de la Biblia
+                      </Text>
                     </View>
                   </View>
-                  <View className="bg-surface-input-light dark:bg-surface-input-dark rounded-lg px-2 w-20">
-                    <TextInput
-                      className="text-right font-bold text-lg text-text-main-light dark:text-text-main-dark p-2"
-                      keyboardType="numeric"
-                      placeholder="0"
-                      placeholderTextColor="#9ca3af80"
-                      value={formData.bibleStudies}
-                      onChangeText={(val) => handleChange("bibleStudies", val)}
-                    />
-                  </View>
+                  <TextInput
+                    className="w-24 h-12 rounded-lg bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark text-right font-bold text-lg text-text-main-light dark:text-text-main-dark px-3"
+                    keyboardType="numeric"
+                    placeholder="0"
+                    placeholderTextColor="#94a3b880"
+                    value={formData.bibleStudies}
+                    onChangeText={(val) => handleChange("bibleStudies", val)}
+                    accessibilityLabel="Cursos bíblicos"
+                  />
                 </View>
-              </View>
+              </Card>
             </View>
 
             {/* Observaciones */}
             <View className="flex-col gap-2">
-              <Text className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
-                Observaciones (Opcional)
+              <Text className="text-xs font-semibold text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider ml-1">
+                Observaciones (opcional)
               </Text>
-              <View className="bg-card-light dark:bg-card-dark rounded-xl border border-border-input-light dark:border-border-input-dark shadow-sm overflow-hidden p-2">
+              <View className="bg-card-light dark:bg-card-dark rounded-xl border border-border-input-light dark:border-border-input-dark p-2">
                 <TextInput
-                  className="w-full h-24 text-base text-text-main-light dark:text-text-main-dark p-2"
+                  className="w-full min-h-24 text-base text-text-main-light dark:text-text-main-dark p-2"
                   multiline
-                  placeholder="Participación en construcción, número de horas aprobadas del salón de asamblea, estuvo enfermo, etc..."
-                  placeholderTextColor="#9ca3af"
+                  placeholder="Participación en construcción, número de horas aprobadas del salón de asamblea, estuvo enfermo, etc…"
+                  placeholderTextColor="#94a3b8"
                   textAlignVertical="top"
                   value={formData.remarks}
                   onChangeText={(val) => handleChange("remarks", val)}
                   style={{ textAlignVertical: "top" }}
+                  accessibilityLabel="Observaciones del informe"
                 />
               </View>
             </View>
 
             {/* Historial */}
-            <View className="pt-2">
+            <View className="pt-1">
               <View className="flex-row items-center justify-between mb-3 px-1">
-                <Text className="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
-                  Historial de Meses Anteriores
+                <Text className="text-xs font-semibold text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wider">
+                  Historial de meses anteriores
                 </Text>
-                <TouchableOpacity onPress={() => router.push(`/people/${id}/reports/record`)}>
-                  <Text className="text-xs font-semibold text-primary">Ver Todo</Text>
+                <TouchableOpacity
+                  onPress={() => router.push(`/people/${id}/reports/record`)}
+                  accessibilityRole="button"
+                  className="min-h-[44px] justify-center px-1"
+                >
+                  <Text className="text-xs font-semibold text-primary">Ver todo</Text>
                 </TouchableOpacity>
               </View>
 
@@ -571,23 +649,26 @@ export default function NewReportScreen() {
                   {reports.map((report) => (
                     <View
                       key={report.id}
-                      className="flex-row items-center justify-between p-3 bg-card-light dark:bg-card-dark rounded-xl border border-border-input-light dark:border-border-input-dark opacity-70"
+                      className="flex-row items-center justify-between p-3 bg-card-light dark:bg-card-dark rounded-xl border border-border-input-light dark:border-border-input-dark"
                     >
-                      <View className="flex-row items-center gap-3">
+                      <View className="flex-row items-center gap-3 flex-1 pr-2 min-w-0">
                         <View
-                          className={`w-10 h-10 rounded-full ${report.participated ? "bg-green-100" : "bg-orange-100"} flex items-center justify-center`}
+                          className={`w-10 h-10 rounded-full ${
+                            report.participated ? "bg-green-100 dark:bg-green-900/30" : "bg-orange-100 dark:bg-orange-900/30"
+                          } items-center justify-center`}
                         >
-                          <MaterialIcons
+                          <Icon
                             name={report.participated ? "check" : "warning"}
                             size={20}
-                            color={report.participated ? "#16a34a" : "#ef4444"}
+                            tone={report.participated ? "success" : "danger"}
+                            decorative
                           />
                         </View>
-                        <View>
-                          <Text className="text-sm font-semibold text-text-main-light dark:text-text-main-dark">
+                        <View className="flex-1 min-w-0">
+                          <Text numberOfLines={1} className="text-sm font-semibold text-text-main-light dark:text-text-main-dark">
                             {formatDateReport(report.month, report.year!)}
                           </Text>
-                          <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
+                          <Text numberOfLines={1} className="text-xs text-text-secondary-light dark:text-text-secondary-dark">
                             Enviado el {formatDateCreatedAt(report.createdAt!)}
                           </Text>
                         </View>
@@ -595,10 +676,12 @@ export default function NewReportScreen() {
                       <View className="items-end">
                         {report.participated ? (
                           <Text className="text-sm font-bold text-text-main-light dark:text-text-main-dark">
-                            {currentPublisher?.is_regular_pioneer || report.is_auxiliary_pioneer ? `${report.hours}h` : "Participó"}
+                            {currentPublisher?.is_regular_pioneer || report.is_auxiliary_pioneer
+                              ? `${report.hours}h`
+                              : "Participó"}
                           </Text>
                         ) : (
-                          <Text className="text-sm font-bold text-orange-500">No participó</Text>
+                          <Text className="text-sm font-bold text-orange-600 dark:text-orange-400">No participó</Text>
                         )}
                         {(currentPublisher?.is_regular_pioneer || report.is_auxiliary_pioneer) && (
                           <Text className="text-[10px] text-text-secondary-light dark:text-text-secondary-dark font-medium uppercase">
@@ -610,29 +693,34 @@ export default function NewReportScreen() {
                   ))}
                 </View>
               ) : (
-                <View className="flex-row items-center justify-center p-3 bg-card-light dark:bg-card-dark rounded-xl border border-border-input-light dark:border-border-input-dark">
-                  <Text className="text-sm font-semibold text-text-main-light dark:text-text-main-dark">No hay informes anteriores</Text>
+                <View className="flex-row items-center justify-center p-4 bg-card-light dark:bg-card-dark rounded-xl border border-border-input-light dark:border-border-input-dark">
+                  <Text className="text-sm font-medium text-text-secondary-light dark:text-text-secondary-dark">
+                    No hay informes anteriores
+                  </Text>
                 </View>
               )}
             </View>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Floating Button */}
-      <View
-        className="absolute bottom-0 left-0 w-full p-4 bg-background-light/80 dark:bg-background-dark/80 border-t border-border-input-light dark:border-border-input-dark"
-        style={{ paddingBottom: Math.max(insets.bottom, 16) }}
-      >
-        <TouchableOpacity
-          onPress={() => (isEditMode ? handleUpdate() : handleCreate())}
-          activeOpacity={0.8}
-          className="w-full flex-row items-center justify-center gap-2 bg-primary h-14 rounded-xl shadow-lg shadow-blue-500/40"
+        {/* Footer fijo, dentro del KeyboardAvoidingView para quedar sobre el teclado */}
+        <View
+          className="bg-background-light/95 dark:bg-background-dark/95 border-t border-border-input-light dark:border-border-input-dark px-4 pt-3"
+          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
         >
-          <MaterialIcons name={isEditMode ? "save" : "send"} size={24} color="white" />
-          <Text className="text-white text-lg font-bold">{isEditMode ? "Guardar cambios" : "Enviar Informe Mensual"}</Text>
-        </TouchableOpacity>
-      </View>
+          <View className="w-full max-w-2xl mx-auto">
+            <Button
+              label={isEditMode ? "Guardar cambios" : "Enviar informe mensual"}
+              size="lg"
+              fullWidth
+              loading={isSubmitting}
+              disabled={isSubmitting}
+              icon={<Icon name={isEditMode ? "save" : "send"} size={22} tone="inverse" decorative />}
+              onPress={() => (isEditMode ? handleUpdate() : handleCreate())}
+            />
+          </View>
+        </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }
