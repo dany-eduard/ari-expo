@@ -4,11 +4,27 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import InputField from "@/components/ui/inputField";
 import SelectField from "@/components/ui/selectField";
+import { ServerStatusBanner } from "@/components/ui/server-status-banner";
 import { congregationService } from "@/services/congregation.service";
+import {
+  checkServerHealth,
+  getConnectionErrorMessage,
+  getLoginErrorMessage,
+  isRetryableConnectionError,
+  isWakeRetryCancelledError,
+  runServerWakeRetry,
+  WakeRetryController,
+} from "@/services/server-connection";
 import { LoginFormData, LoginFormProps } from "@/types/auth.types";
 import { router } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
+
+type ConnectionStatus =
+  | { kind: "ready" }
+  | { kind: "connecting" }
+  | { kind: "retrying"; secondsLeft: number; retryNumber: number; maxRetries: number }
+  | { kind: "error"; title: string; description?: string };
 
 const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
   const [formData, setFormData] = useState<LoginFormData>({
@@ -17,57 +33,231 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
     password: "",
   });
 
-  const [isLoading, setIsLoading] = useState(false);
   const [congregations, setCongregations] = useState<{ label: string; value: string }[]>([]);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>({ kind: "connecting" });
+  const [loginStatus, setLoginStatus] = useState<ConnectionStatus | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fetchCongregations = useCallback(async () => {
+  const initialControllerRef = useRef<WakeRetryController | null>(null);
+  const loginControllerRef = useRef<WakeRetryController | null>(null);
+  const mountedRef = useRef(true);
+
+  const isInitialReady = connectionStatus.kind === "ready";
+
+  const loadInitialData = useCallback(async () => {
+    initialControllerRef.current?.cancel();
+    const controller = new WakeRetryController();
+    initialControllerRef.current = controller;
+    setConnectionStatus({ kind: "connecting" });
+
     try {
-      const response = await congregationService.getCongregations({ limit: 1000 });
-      if (!response || response.data.length === 0) return;
-      setCongregations(
-        response.data.map((congregation: any) => ({
-          label: `${congregation.name} ${congregation?.code || ""}`.trim(),
-          value: congregation.id,
-        })),
+      const response = await runServerWakeRetry(
+        async (_attempt, timeoutMs) => {
+          await checkServerHealth(timeoutMs);
+          return congregationService.getCongregations({ limit: 1000 });
+        },
+        {
+          controller,
+          onAttempt: () => {
+            if (mountedRef.current) setConnectionStatus({ kind: "connecting" });
+          },
+          onRetryCountdown: (secondsLeft, retryNumber, maxRetries) => {
+            if (mountedRef.current) {
+              setConnectionStatus({ kind: "retrying", secondsLeft, retryNumber, maxRetries });
+            }
+          },
+        },
       );
+
+      if (!mountedRef.current || controller.isCancelled) return;
+
+      if (response && response.data.length > 0) {
+        setCongregations(
+          response.data.map((congregation: any) => ({
+            label: `${congregation.name} ${congregation?.code || ""}`.trim(),
+            value: congregation.id,
+          })),
+        );
+      }
+      setConnectionStatus({ kind: "ready" });
     } catch (error) {
-      console.error("Error fetching congregations:", error);
-      ShowAlert("Error", "Ocurrió un error al cargar las congregaciones");
+      if (!mountedRef.current) return;
+      if (isWakeRetryCancelledError(error)) {
+        setConnectionStatus({
+          kind: "error",
+          title: "Conexión cancelada",
+          description: "Puedes reintentar cuando quieras.",
+        });
+        return;
+      }
+      setConnectionStatus({
+        kind: "error",
+        title: "No pudimos conectar con el servidor",
+        description: getConnectionErrorMessage(error),
+      });
+    } finally {
+      if (initialControllerRef.current === controller) {
+        initialControllerRef.current = null;
+      }
     }
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      initialControllerRef.current?.cancel();
+      loginControllerRef.current?.cancel();
+      initialControllerRef.current = null;
+      loginControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    loadInitialData();
+  }, [loadInitialData]);
+
   const handleSubmit = async () => {
-    if (isLoading) return;
+    if (isSubmitting || !isInitialReady) return;
     if (!formData.email || !formData.password || !formData.congregation) {
       ShowAlert("Error", "Por favor completa todos los campos");
       return;
     }
 
-    setIsLoading(true);
+    const controller = new WakeRetryController();
+    loginControllerRef.current = controller;
+    setIsSubmitting(true);
+    setLoginStatus({ kind: "connecting" });
+
     try {
-      await onLogin(formData);
+      await runServerWakeRetry(
+        async () => {
+          await onLogin(formData);
+        },
+        {
+          controller,
+          onAttempt: () => {
+            if (mountedRef.current) setLoginStatus({ kind: "connecting" });
+          },
+          onRetryCountdown: (secondsLeft, retryNumber, maxRetries) => {
+            if (mountedRef.current) {
+              setLoginStatus({ kind: "retrying", secondsLeft, retryNumber, maxRetries });
+            }
+          },
+        },
+      );
+      if (mountedRef.current) setLoginStatus(null);
     } catch (error) {
-      console.error(error);
+      if (!mountedRef.current) return;
+      if (isWakeRetryCancelledError(error)) {
+        setLoginStatus(null);
+      } else if (isRetryableConnectionError(error)) {
+        setLoginStatus(null);
+        ShowAlert(
+          "No pudimos conectar con el servidor",
+          "El servidor puede tardar hasta un minuto en activarse. Revisa tu conexión e inténtalo de nuevo.",
+          [
+            { text: "Cerrar", style: "cancel" },
+            {
+              text: "Reintentar",
+              onPress: () => {
+                handleSubmit();
+              },
+            },
+          ],
+        );
+      } else {
+        setLoginStatus(null);
+        ShowAlert("Error de inicio de sesión", getLoginErrorMessage(error));
+      }
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current) setIsSubmitting(false);
+      if (loginControllerRef.current === controller) {
+        loginControllerRef.current = null;
+      }
     }
   };
 
-  useEffect(() => {
-    fetchCongregations();
-  }, [fetchCongregations]);
+  const activeController = () =>
+    loginStatus ? loginControllerRef.current : initialControllerRef.current;
+
+  const handleRetryNow = () => {
+    activeController()?.retryNow();
+  };
+
+  const handleCancelRetry = () => {
+    activeController()?.cancel();
+  };
+
+  const bannerStatus: ConnectionStatus | null =
+    loginStatus ?? (connectionStatus.kind === "ready" ? null : connectionStatus);
+
+  const renderStatusBanner = () => {
+    if (!bannerStatus) return null;
+
+    if (bannerStatus.kind === "connecting") {
+      return (
+        <ServerStatusBanner
+          state="connecting"
+          title="Conectando con el servidor…"
+          description="Si el servicio estaba inactivo, puede tardar unos segundos en despertar."
+        />
+      );
+    }
+
+    if (bannerStatus.kind === "retrying") {
+      return (
+        <ServerStatusBanner
+          state="retrying"
+          title="El servidor está iniciando"
+          description="Estamos intentando conectar de nuevo automáticamente."
+          secondsLeft={bannerStatus.secondsLeft}
+          retryNumber={bannerStatus.retryNumber}
+          maxRetries={bannerStatus.maxRetries}
+          onRetryNow={handleRetryNow}
+          onCancel={handleCancelRetry}
+        />
+      );
+    }
+
+    if (bannerStatus.kind === "error") {
+      return (
+        <ServerStatusBanner
+          state="error"
+          title={bannerStatus.title}
+          description={bannerStatus.description}
+          onRetry={loginStatus ? undefined : loadInitialData}
+        />
+      );
+    }
+
+    return null;
+  };
 
   return (
     <View className="flex flex-col gap-5 mt-4">
+      {renderStatusBanner()}
+
       <SelectField
         label="Congregación"
-        placeholder="Busca y selecciona tu congregación"
+        placeholder={
+          isInitialReady
+            ? "Busca y selecciona tu congregación"
+            : connectionStatus.kind === "error"
+              ? "No se pudieron cargar las congregaciones"
+              : "Cargando congregaciones…"
+        }
         value={formData.congregation}
         onChange={(val) => setFormData({ ...formData, congregation: val })}
         options={congregations}
         searchable
         searchPlaceholder="Buscar congregación por nombre o código…"
-        emptyMessage="No se encontraron congregaciones"
+        emptyMessage={
+          connectionStatus.kind === "error"
+            ? "Reintenta la conexión para cargar las congregaciones"
+            : "No se encontraron congregaciones"
+        }
+        disabled={!isInitialReady || isSubmitting}
       />
 
       <InputField
@@ -80,6 +270,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
         returnKeyType="next"
         textContentType="emailAddress"
         autoComplete="email"
+        disabled={isSubmitting}
       />
 
       <View className="flex flex-col gap-1">
@@ -94,6 +285,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
           textContentType="password"
           autoComplete="password"
           onSubmitEditing={handleSubmit}
+          disabled={isSubmitting}
         />
         <View className="flex flex-row justify-end">
           <TouchableOpacity
@@ -113,8 +305,8 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLogin }) => {
         label="Iniciar Sesión"
         size="lg"
         fullWidth
-        loading={isLoading}
-        disabled={isLoading}
+        loading={isSubmitting}
+        disabled={isSubmitting || !isInitialReady}
         onPress={handleSubmit}
         className="mt-2"
       />
@@ -126,13 +318,8 @@ const SignInScreen: React.FC = () => {
   const { signIn } = useSession();
 
   const handleLogin = async (data: LoginFormData) => {
-    try {
-      await signIn(data);
-      router.replace("/");
-    } catch (error: any) {
-      const messageError = typeof error === "string" ? error : error?.message || "Ocurrió un error inesperado";
-      ShowAlert("Error de inicio de sesión", messageError);
-    }
+    await signIn(data);
+    router.replace("/");
   };
 
   return (

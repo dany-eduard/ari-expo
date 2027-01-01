@@ -6,9 +6,46 @@ import { decodeJwt } from "jose";
 import { Platform } from "react-native";
 import { navigationState } from "./navigation.state";
 
-// function redirect() {
-//   router.push("/auth/sign-in");
-// }
+export const DEFAULT_REQUEST_TIMEOUT_MS = 20000;
+
+export type ApiErrorKind =
+  | "network"
+  | "timeout"
+  | "server_starting"
+  | "server_error"
+  | "unauthorized"
+  | "forbidden"
+  | "validation"
+  | "not_found"
+  | "conflict"
+  | "unknown";
+
+export class ApiError extends Error {
+  readonly kind: ApiErrorKind;
+  readonly status?: number;
+  /** Indica si la operación puede reintentarse de forma segura (red, timeout, servicio arrancando). */
+  readonly retryable: boolean;
+
+  constructor(
+    kind: ApiErrorKind,
+    message: string,
+    options: { status?: number; retryable?: boolean; cause?: unknown } = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.kind = kind;
+    this.status = options.status;
+    this.retryable = options.retryable ?? false;
+    if (options.cause !== undefined) {
+      (this as Error & { cause?: unknown }).cause = options.cause;
+    }
+  }
+}
+
+export interface ApiRequestOptions extends RequestInit {
+  rawResponse?: boolean;
+  timeoutMs?: number;
+}
 
 async function validateToken(token: string) {
   if (!token) return false;
@@ -54,23 +91,102 @@ async function removeToken() {
   await setStorageItemAsync("user", null);
 }
 
+async function readResponseBody(response: Response): Promise<any> {
+  const text = await response.text().catch(() => "");
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+function extractErrorMessage(body: unknown): string | undefined {
+  if (!body || typeof body !== "object") return undefined;
+  const message = (body as { message?: unknown }).message;
+  if (Array.isArray(message)) return message.map(String).join(". ");
+  if (typeof message === "string" && message.trim()) return message.trim();
+  return undefined;
+}
+
+function createHttpError(status: number, body: unknown, isLoginEndpoint: boolean): ApiError {
+  const serverMessage = extractErrorMessage(body);
+
+  if (status === 401) {
+    return new ApiError(
+      "unauthorized",
+      isLoginEndpoint ? serverMessage || "Usuario o contraseña incorrectos." : "Tu sesión ha expirado. Inicia sesión nuevamente.",
+      { status, retryable: false },
+    );
+  }
+
+  if (status === 403) {
+    return new ApiError("forbidden", serverMessage || "No tienes permisos suficientes para realizar esta acción.", {
+      status,
+      retryable: false,
+    });
+  }
+
+  if (status === 404) {
+    return new ApiError("not_found", serverMessage || "No se encontró el recurso solicitado.", {
+      status,
+      retryable: false,
+    });
+  }
+
+  if (status === 409) {
+    return new ApiError("conflict", serverMessage || "La solicitud entra en conflicto con el estado actual.", {
+      status,
+      retryable: false,
+    });
+  }
+
+  if (status === 400 || status === 422) {
+    return new ApiError("validation", serverMessage || "Los datos enviados no son válidos.", {
+      status,
+      retryable: false,
+    });
+  }
+
+  // 408 y errores de gateway típicos de Render cuando la instancia está arrancando.
+  if (status === 408 || status === 502 || status === 503 || status === 504) {
+    return new ApiError(
+      "server_starting",
+      serverMessage || "El servidor está iniciando o tardando en responder. Inténtalo de nuevo en unos segundos.",
+      { status, retryable: true },
+    );
+  }
+
+  if (status >= 500) {
+    return new ApiError("server_error", serverMessage || "El servidor tuvo un problema interno. Inténtalo de nuevo.", {
+      status,
+      retryable: false,
+    });
+  }
+
+  return new ApiError("unknown", serverMessage || `Error en la solicitud (${status}).`, { status, retryable: false });
+}
+
 export { API_URL, getToken };
 
 export const api = {
-  async request(endpoint: string, options: RequestInit & { rawResponse?: boolean } = {}) {
-    // Normalize endpoint to ensuring it starts with /
-    const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  async request(endpoint: string, options: ApiRequestOptions = {}): Promise<any> {
+    const { rawResponse = false, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, ...fetchOptions } = options;
 
-    const currentPath = Platform.OS === "web" ? window.location.pathname : navigationState.getPath();
+    // Normalize endpoint to ensure it starts with /
+    const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+    const isLoginEndpoint = normalizedEndpoint.startsWith("/auth/login");
+
     const toExclude =
-      ["/auth/login", "/auth/sign-in", "/auth/sign-up", "/auth/register", "/congregations?limit="].some((path) =>
-        normalizedEndpoint.startsWith(path),
+      ["/auth/login", "/auth/sign-in", "/auth/sign-up", "/auth/register", "/congregations?limit=", "/health"].some(
+        (path) => normalizedEndpoint.startsWith(path),
       ) ||
-      (normalizedEndpoint === "/congregations" && options.method === "GET");
+      (normalizedEndpoint === "/") ||
+      (normalizedEndpoint === "/congregations" && fetchOptions.method === "GET");
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...((options.headers as Record<string, string>) || {}),
+      ...((fetchOptions.headers as Record<string, string>) || {}),
     };
 
     const token = await getToken();
@@ -84,39 +200,77 @@ export const api = {
           headers["Authorization"] = `Bearer ${token}`;
         } else {
           console.log("[API] Token validation failed");
-          throw new Error("Unauthorized");
+          throw new ApiError("unauthorized", "Tu sesión ha expirado. Inicia sesión nuevamente.", { status: 401 });
         }
       } else {
         console.log("[API] No token found for protected endpoint");
-        throw new Error("Unauthorized");
+        throw new ApiError("unauthorized", "Tu sesión ha expirado. Inicia sesión nuevamente.", { status: 401 });
       }
     }
 
-    const response = await fetch(`${API_URL}${normalizedEndpoint}`, {
-      ...options,
-      headers,
-    });
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
 
-    console.log(`[API] ${options.method || "GET"} ${normalizedEndpoint} - Status: ${response.status}`);
-
-    if (!response.ok && !normalizedEndpoint.includes("/auth/login")) {
-      console.log("Error en la petición:", response);
-      if (response.status === 401) {
-        ShowAlert("No autorizado", "Parece que tu sesión ha expirado. Por favor, inicia sesión nuevamente.");
-        removeToken();
-        navigationState.setPath("/auth/sign-in");
-        return;
+    const externalSignal = fetchOptions.signal;
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener?.("abort", onExternalAbort);
       }
-
-      if (response.status === 403) {
-        ShowAlert("Acceso denegado", "No tienes permisos suficientes para realizar esta acción.");
-      }
-
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || `Request failed with status ${response.status}`);
     }
 
-    if (options.rawResponse) {
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}${normalizedEndpoint}`, {
+        ...fetchOptions,
+        headers,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (timedOut) {
+        throw new ApiError("timeout", "El servidor está tardando en responder.", {
+          retryable: true,
+          cause: error,
+        });
+      }
+      if (externalSignal?.aborted) {
+        throw new ApiError("network", "La solicitud fue cancelada.", { retryable: false, cause: error });
+      }
+      throw new ApiError("network", "No se pudo conectar con el servidor. Revisa tu conexión.", {
+        retryable: true,
+        cause: error,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+      externalSignal?.removeEventListener?.("abort", onExternalAbort);
+    }
+
+    console.log(`[API] ${fetchOptions.method || "GET"} ${normalizedEndpoint} - Status: ${response.status}`);
+
+    if (!response.ok) {
+      const body = await readResponseBody(response);
+      const apiError = createHttpError(response.status, body, isLoginEndpoint);
+
+      if (!isLoginEndpoint) {
+        if (response.status === 401) {
+          ShowAlert("No autorizado", "Parece que tu sesión ha expirado. Por favor, inicia sesión nuevamente.");
+          await removeToken();
+          navigationState.setPath("/auth/sign-in");
+        } else if (response.status === 403) {
+          ShowAlert("Acceso denegado", "No tienes permisos suficientes para realizar esta acción.");
+        }
+      }
+
+      throw apiError;
+    }
+
+    if (rawResponse) {
       return response;
     }
 
@@ -125,18 +279,23 @@ export const api = {
       return null;
     }
 
-    return response.json();
+    const body = await readResponseBody(response);
+    if (body === null) return null;
+    if (typeof body === "string") {
+      throw new ApiError("server_error", "Respuesta inesperada del servidor.", { status: response.status });
+    }
+    return body;
   },
 
-  get(endpoint: string, options: RequestInit = {}) {
+  get(endpoint: string, options: ApiRequestOptions = {}) {
     return this.request(endpoint, { ...options, method: "GET" });
   },
 
-  getRaw(endpoint: string, options: RequestInit = {}) {
+  getRaw(endpoint: string, options: ApiRequestOptions = {}) {
     return this.request(endpoint, { ...options, method: "GET", rawResponse: true });
   },
 
-  post(endpoint: string, body?: any, options: RequestInit = {}) {
+  post(endpoint: string, body?: any, options: ApiRequestOptions = {}) {
     return this.request(endpoint, {
       ...options,
       method: "POST",
@@ -144,7 +303,7 @@ export const api = {
     });
   },
 
-  put(endpoint: string, body?: any, options: RequestInit = {}) {
+  put(endpoint: string, body?: any, options: ApiRequestOptions = {}) {
     return this.request(endpoint, {
       ...options,
       method: "PUT",
@@ -152,7 +311,7 @@ export const api = {
     });
   },
 
-  patch(endpoint: string, body?: any, options: RequestInit = {}) {
+  patch(endpoint: string, body?: any, options: ApiRequestOptions = {}) {
     return this.request(endpoint, {
       ...options,
       method: "PATCH",
@@ -160,7 +319,7 @@ export const api = {
     });
   },
 
-  delete(endpoint: string, options: RequestInit = {}) {
+  delete(endpoint: string, options: ApiRequestOptions = {}) {
     return this.request(endpoint, { ...options, method: "DELETE" });
   },
 };
