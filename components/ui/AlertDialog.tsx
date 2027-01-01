@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Modal, Platform, Pressable, Text, TouchableOpacity, View } from "react-native";
+import { Animated, Easing, Modal, Platform, Pressable, Text, TouchableOpacity, View } from "react-native";
+import { useThemeColors } from "@/hooks/use-theme-colors";
 
 export interface AlertButton {
   text?: string;
@@ -16,6 +17,7 @@ interface AlertDialogProps {
 }
 
 export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, title, message, buttons = [], onDismiss }) => {
+  const colors = useThemeColors();
   const scaleAnim = useRef(new Animated.Value(0)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
 
@@ -27,12 +29,14 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, title, messag
       Animated.parallel([
         Animated.timing(scaleAnim, {
           toValue: 1,
-          duration: 180,
+          duration: 160,
+          easing: Easing.out(Easing.cubic),
           useNativeDriver: Platform.OS !== "web",
         }),
         Animated.timing(opacityAnim, {
           toValue: 1,
-          duration: 180,
+          duration: 160,
+          easing: Easing.out(Easing.cubic),
           useNativeDriver: Platform.OS !== "web",
         }),
       ]).start();
@@ -40,12 +44,14 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, title, messag
       Animated.parallel([
         Animated.timing(scaleAnim, {
           toValue: 0.96,
-          duration: 140,
+          duration: 120,
+          easing: Easing.in(Easing.cubic),
           useNativeDriver: Platform.OS !== "web",
         }),
         Animated.timing(opacityAnim, {
           toValue: 0,
-          duration: 140,
+          duration: 120,
+          easing: Easing.in(Easing.cubic),
           useNativeDriver: Platform.OS !== "web",
         }),
       ]).start();
@@ -70,8 +76,14 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, title, messag
 
         <Animated.View
           accessibilityViewIsModal
-          className="w-full max-w-sm rounded-2xl overflow-hidden bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark"
           style={{
+            width: "100%",
+            maxWidth: 384,
+            borderRadius: 16,
+            overflow: "hidden",
+            backgroundColor: colors.card,
+            borderWidth: 1,
+            borderColor: colors.border,
             transform: [{ scale: scaleAnim }],
             opacity: opacityAnim,
             boxShadow: "0px 10px 24px rgba(0, 0, 0, 0.18)",

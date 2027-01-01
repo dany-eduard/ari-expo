@@ -12,7 +12,7 @@ import { personService } from "@/services/person.service";
 import { Categories, Person } from "@/types/person.types";
 import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { FlatList, Platform, RefreshControl, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { FlatList, Platform, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function PeopleScreen() {
@@ -186,7 +186,14 @@ export default function PeopleScreen() {
       {/* Contenido */}
       <View className="flex-1 w-full max-w-7xl mx-auto">
         {showTable ? (
-          <View className="flex-1 px-6 pt-5 pb-8">
+          <ScrollView
+            className="flex-1"
+            showsVerticalScrollIndicator
+            contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 20, paddingBottom: 32, flexGrow: 1 }}
+            refreshControl={
+              <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} colors={["#2563eb"]} tintColor="#2563eb" />
+            }
+          >
             {isLoading && people.length === 0 ? (
               <LoadingState />
             ) : hasError && people.length === 0 ? (
@@ -200,7 +207,7 @@ export default function PeopleScreen() {
             ) : (
               <PeopleTable people={filteredPeople} onDelete={fetchPeople} />
             )}
-          </View>
+          </ScrollView>
         ) : (
           <FlatList
             key={flatListKey}
