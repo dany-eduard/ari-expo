@@ -21,69 +21,75 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, title, messag
 
   useEffect(() => {
     if (visible) {
-      // Reset values to start state before animating in
       scaleAnim.setValue(0);
       opacityAnim.setValue(0);
 
       Animated.parallel([
-        Animated.spring(scaleAnim, {
+        Animated.timing(scaleAnim, {
           toValue: 1,
+          duration: 180,
           useNativeDriver: Platform.OS !== "web",
-          tension: 60,
-          friction: 7,
         }),
         Animated.timing(opacityAnim, {
           toValue: 1,
-          duration: 200,
+          duration: 180,
           useNativeDriver: Platform.OS !== "web",
         }),
       ]).start();
     } else {
       Animated.parallel([
         Animated.timing(scaleAnim, {
-          toValue: 0.9,
-          duration: 150,
+          toValue: 0.96,
+          duration: 140,
           useNativeDriver: Platform.OS !== "web",
         }),
         Animated.timing(opacityAnim, {
           toValue: 0,
-          duration: 150,
+          duration: 140,
           useNativeDriver: Platform.OS !== "web",
         }),
       ]).start();
     }
-  }, [visible]);
+  }, [visible, scaleAnim, opacityAnim]);
 
-  // Default button if none provided
+  useEffect(() => {
+    if (!visible || Platform.OS !== "web") return;
+    const handler = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onDismiss();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [visible, onDismiss]);
+
   const displayButtons = buttons.length > 0 ? buttons : [{ text: "OK", style: "default", onPress: onDismiss }];
 
   return (
     <Modal transparent visible={visible} animationType="none" onRequestClose={onDismiss} statusBarTranslucent>
-      <View
-        className="absolute inset-0 items-center justify-center px-4"
-        style={{ backgroundColor: "rgba(0, 0, 0, 0.5)", width: "100%", height: "100%" }}
-      >
-        <Pressable className="absolute inset-0" onPress={onDismiss} />
+      <View className="absolute inset-0 items-center justify-center px-4 bg-black/50">
+        <Pressable className="absolute inset-0" onPress={onDismiss} accessibilityLabel="Cerrar" accessibilityRole="button" />
 
         <Animated.View
-          className="w-full max-w-sm rounded-2xl overflow-hidden"
+          accessibilityViewIsModal
+          className="w-full max-w-sm rounded-2xl overflow-hidden bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark"
           style={{
             transform: [{ scale: scaleAnim }],
             opacity: opacityAnim,
-            boxShadow: "0px 10px 20px rgba(0, 0, 0, 0.25)",
+            boxShadow: "0px 10px 24px rgba(0, 0, 0, 0.18)",
             elevation: 10,
-            backgroundColor: "white",
           }}
         >
           <View className="p-6 items-center">
-            {/* Optional Icon based on context could be added here */}
-            {/* <MaterialIcons name="info-outline" size={48} color="#3b82f6" className="mb-4" /> */}
-
-            <Text className="text-xl font-bold text-slate-900 text-center mb-2">{title}</Text>
-            {message && <Text className="text-base text-slate-500 text-center leading-6">{message}</Text>}
+            <Text className="text-xl font-bold text-text-main-light dark:text-text-main-dark text-center mb-2">
+              {title}
+            </Text>
+            {message && (
+              <Text className="text-base text-text-secondary-light dark:text-text-secondary-dark text-center leading-6">
+                {message}
+              </Text>
+            )}
           </View>
 
-          <View className={`flex-row border-t border-slate-100 ${displayButtons.length > 2 ? "flex-col" : ""}`}>
+          <View className={`border-t border-border-input-light dark:border-border-input-dark ${displayButtons.length > 2 ? "flex-col" : "flex-row"}`}>
             {displayButtons.map((btn, index) => {
               const isDestructive = btn.style === "destructive";
               const isCancel = btn.style === "cancel";
@@ -92,14 +98,24 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, title, messag
                 <TouchableOpacity
                   key={index}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
                   onPress={() => {
                     if (btn.onPress) btn.onPress();
                     onDismiss();
                   }}
-                  className={`flex-1 p-4 items-center justify-center border-l border-slate-100 first:border-l-0 active:bg-slate-50 ${displayButtons.length > 2 ? "border-l-0 border-b last:border-b-0" : ""}`}
+                  style={{ minHeight: 48 }}
+                  className={`flex-1 p-4 items-center justify-center border-l border-border-input-light dark:border-border-input-dark first:border-l-0 active:bg-surface-input-light dark:active:bg-slate-800 ${
+                    displayButtons.length > 2 ? "border-l-0 border-b last:border-b-0" : ""
+                  }`}
                 >
                   <Text
-                    className={`text-base font-semibold ${isDestructive ? "text-red-500" : isCancel ? "text-slate-500" : "text-blue-600"}`}
+                    className={`text-base font-semibold ${
+                      isDestructive
+                        ? "text-red-600 dark:text-red-400"
+                        : isCancel
+                          ? "text-text-secondary-light dark:text-text-secondary-dark"
+                          : "text-primary"
+                    }`}
                   >
                     {btn.text || "OK"}
                   </Text>

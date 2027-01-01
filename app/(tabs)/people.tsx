@@ -1,23 +1,28 @@
 import { useSession } from "@/components/ctx";
 import FilterBar from "@/components/people/filterBar";
 import PersonCard from "@/components/people/personCard";
-import { Loading } from "@/components/ui/loading";
+import PeopleTable from "@/components/people/peopleTable";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { NoData } from "@/components/ui/no-data";
+import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { PERSON_CATEGORIES } from "@/constants/person";
+import { useResponsive } from "@/hooks/use-responsive";
 import { personService } from "@/services/person.service";
 import { Categories, Person } from "@/types/person.types";
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { FlatList, Platform, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { FlatList, Platform, RefreshControl, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function PeopleScreen() {
   const { user } = useSession();
-  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { isMobile, isTablet, isDesktop, isLargeDesktop } = useResponsive();
 
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [activeCategory, setActiveCategory] = useState<keyof Categories | "is_inactive" | "is_male" | "not_sent_last_report">();
   const [people, setPeople] = useState<Person[]>([]);
@@ -25,16 +30,24 @@ export default function PeopleScreen() {
   const fetchPeople = useCallback(async () => {
     if (!user?.congregation_id) return;
     setIsLoading(true);
+    setHasError(false);
     try {
-      const people = await personService.getPersonsByCongregationId(user.congregation_id);
-      people.sort((a: Person, b: Person) => a.last_name.localeCompare(b.last_name));
-      setPeople(people);
+      const data = await personService.getPersonsByCongregationId(user.congregation_id);
+      data.sort((a: Person, b: Person) => a.last_name.localeCompare(b.last_name));
+      setPeople(data);
     } catch (error) {
       console.error("Error fetching people:", error);
+      setHasError(true);
     } finally {
       setIsLoading(false);
     }
   }, [user?.congregation_id]);
+
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    await fetchPeople();
+    setIsRefreshing(false);
+  }, [fetchPeople]);
 
   const filteredPeople = useMemo(() => {
     return people.filter((person) => {
@@ -58,14 +71,10 @@ export default function PeopleScreen() {
     });
   }, [searchTerm, activeCategory, people]);
 
-  const numColumns = useMemo(() => {
-    if (width >= 1024) return 3;
-    if (width >= 640) return 2;
-    return 1;
-  }, [width]);
-
-  // key prop for FlatList to force re-render when columns change
-  const flatListKey = `grid-${numColumns}`;
+  // La tabla necesita ancho suficiente para todas las columnas; en 1024-1279 usamos tarjetas de 2 columnas.
+  const showTable = isLargeDesktop;
+  const gridColumns = isTablet || (isDesktop && !showTable) ? 2 : 1;
+  const flatListKey = `grid-${gridColumns}`;
 
   const handleClearFilters = () => {
     setSearchTerm("");
@@ -78,127 +87,168 @@ export default function PeopleScreen() {
     }, [fetchPeople]),
   );
 
+  const listEmpty = () => {
+    if (isLoading && people.length === 0) return <LoadingState />;
+    if (hasError && people.length === 0) {
+      return (
+        <ErrorState
+          title="No se pudieron cargar las personas"
+          description="Revisa tu conexión e inténtalo de nuevo."
+          onRetry={fetchPeople}
+        />
+      );
+    }
+    return <NoData title="No se encontraron personas" handleClearFilters={handleClearFilters} />;
+  };
+
   return (
-    <View className="flex-1 bg-background-light dark:bg-background-dark" style={{ paddingTop: insets.top + 14 }}>
-      {/* Sticky Responsive Header */}
+    <View className="flex-1 bg-background-light dark:bg-background-dark" style={{ paddingTop: insets.top }}>
+      {/* Header */}
       <View
-        className="z-50 bg-background-light/90 dark:bg-card-dark/90 border-b border-border-input-light dark:border-border-input-dark"
+        className="z-50 bg-background-light/95 dark:bg-background-dark/95 border-b border-border-input-light dark:border-border-input-dark"
         style={Platform.OS === "web" ? { position: "sticky", top: 0 } : {}}
       >
-        <View className="gap-3 max-w-7xl mx-auto w-full px-4 md:px-6">
-          <View className="flex-row items-center md:pt-6 pb-2 justify-between">
-            <View>
+        <View className="max-w-7xl mx-auto w-full px-4 lg:px-6 pt-3 pb-3 gap-3">
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="flex-1 min-w-0">
               <View className="flex-row items-center gap-2">
-                <Text className="text-2xl md:text-3xl font-bold tracking-tight text-text-main-light dark:text-text-main-dark">
+                <Text className="text-2xl lg:text-3xl font-bold tracking-tight text-text-main-light dark:text-text-main-dark">
                   Personas
                 </Text>
-                <View className="bg-primary/10 px-3 py-1 rounded-full">
+                <View className="bg-primary/10 px-2.5 py-0.5 rounded-full">
                   <Text className="text-sm font-semibold text-primary">{filteredPeople.length}</Text>
                 </View>
               </View>
-              <Text className="text-sm text-text-secondary-light dark:text-text-secondary-dark font-medium">
+              <Text numberOfLines={1} className="text-sm text-text-secondary-light dark:text-text-secondary-dark font-medium">
                 Congregación {user?.congregation || ""}
               </Text>
             </View>
 
-            <View className="flex-row items-center gap-3">
-              <TouchableOpacity className="w-11 h-11 items-center justify-center rounded-full active:bg-slate-100 dark:active:bg-slate-800">
-                <MaterialIcons name="notifications-none" size={24} color="#64748b" className="dark:text-slate-400" />
-              </TouchableOpacity>
-
-              {/* Desktop Add Button */}
-              <TouchableOpacity
-                className="hidden md:flex flex-row items-center gap-2 bg-primary px-4 py-2 rounded-xl"
+            {isDesktop && (
+              <Button
+                label="Añadir persona"
+                size="md"
+                icon={<Icon name="add" size={20} tone="inverse" decorative />}
                 onPress={() => router.push("/people/new")}
-              >
-                <MaterialIcons name="add" size={20} color="white" />
-                <Text className="text-white font-semibold">Añadir Persona</Text>
-              </TouchableOpacity>
-
-              {/* Mobile Add Button */}
-              <TouchableOpacity
-                className="md:hidden w-11 h-11 bg-primary/10 items-center justify-center rounded-full"
-                onPress={() => router.push("/people/new")}
-              >
-                <MaterialIcons name="add" size={24} color="#2563eb" />
-              </TouchableOpacity>
-            </View>
+              />
+            )}
           </View>
 
-          {/* Search & Filters */}
-          <View className="py-4 flex-col md:flex-row gap-4 md:gap-6 items-center w-full">
-            <View className="relative flex-1 md:flex-[0.5] w-full md:w-auto flex-row items-center">
+          <View className={`${isDesktop ? "flex-row items-center gap-4" : "flex-col gap-3"} w-full`}>
+            <View className="relative flex-1 flex-row items-center">
               <View className="absolute left-3 z-10">
-                <MaterialIcons name="search" size={20} color="#94a3b8" />
+                <Icon name="search" size={20} tone="muted" decorative />
               </View>
               <TextInput
                 value={searchTerm}
                 onChangeText={setSearchTerm}
-                className="flex-1 h-12 pl-10 pr-10 text-base rounded-2xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark text-text-main-light dark:text-text-main-dark"
-                placeholder="Buscar por nombre..."
-                placeholderTextColor="#94a3b880"
+                className={`flex-1 h-12 pl-10 ${searchTerm ? "pr-11" : "pr-4"} text-base rounded-xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark text-text-main-light dark:text-text-main-dark focus:border-primary`}
+                placeholder="Buscar por nombre…"
+                placeholderTextColor="#94a3b8"
                 cursorColor="#2563eb"
                 selectionColor="#2563eb"
                 textAlignVertical="center"
+                returnKeyType="search"
+                autoCapitalize="words"
+                autoCorrect={false}
+                accessibilityLabel="Buscar personas por nombre"
               />
-              <TouchableOpacity className="absolute right-3">
-                <MaterialIcons name="tune" size={20} color="#94a3b8" />
-              </TouchableOpacity>
+              {searchTerm.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setSearchTerm("")}
+                  className="absolute right-0 top-0 h-12 w-11 items-center justify-center"
+                  accessibilityRole="button"
+                  accessibilityLabel="Limpiar búsqueda"
+                  hitSlop={4}
+                >
+                  <Icon name="close" size={20} tone="muted" decorative />
+                </TouchableOpacity>
+              )}
             </View>
 
-            <View className="w-full md:flex-1 md:w-auto overflow-hidden">
+            <View className={isDesktop ? "flex-1 min-w-0 overflow-hidden" : "w-full overflow-hidden"}>
               <FilterBar
-                categories={{ ...PERSON_CATEGORIES, is_inactive: "Inactivos", not_sent_last_report: "Sin último reporte enviado" }}
+                categories={{
+                  ...PERSON_CATEGORIES,
+                  is_inactive: "Inactivos",
+                  not_sent_last_report: "Sin último informe",
+                }}
                 activeCategory={activeCategory!}
-                onSelectCategory={(cat) => setActiveCategory(cat as keyof Categories | "is_inactive" | "is_male" | "not_sent_last_report")}
+                onSelectCategory={(cat) =>
+                  setActiveCategory(cat as keyof Categories | "is_inactive" | "is_male" | "not_sent_last_report")
+                }
               />
             </View>
           </View>
         </View>
       </View>
 
-      {/* Main Grid List */}
-      <View className="flex-1 w-full max-w-7xl mx-auto md:px-6">
-        <FlatList
-          key={flatListKey}
-          data={filteredPeople}
-          numColumns={numColumns}
-          keyExtractor={(item) => item.id.toString()}
-          contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
-          renderItem={({ item }) => (
-            <View
-              style={{
-                flex: 1 / numColumns,
-                padding: 8,
-              }}
-            >
-              <PersonCard person={item} onDelete={fetchPeople} onPress={() => router.push(`/people/${item.id}/reports/new`)} />
-            </View>
-          )}
-          ListEmptyComponent={
-            isLoading ? <Loading /> : <NoData title="No se encontraron personas" handleClearFilters={handleClearFilters} />
-          }
-        />
+      {/* Contenido */}
+      <View className="flex-1 w-full max-w-7xl mx-auto">
+        {showTable ? (
+          <View className="flex-1 px-6 pt-5 pb-8">
+            {isLoading && people.length === 0 ? (
+              <LoadingState />
+            ) : hasError && people.length === 0 ? (
+              <ErrorState
+                title="No se pudieron cargar las personas"
+                description="Revisa tu conexión e inténtalo de nuevo."
+                onRetry={fetchPeople}
+              />
+            ) : filteredPeople.length === 0 ? (
+              <NoData title="No se encontraron personas" handleClearFilters={handleClearFilters} />
+            ) : (
+              <PeopleTable people={filteredPeople} onDelete={fetchPeople} />
+            )}
+          </View>
+        ) : (
+          <FlatList
+            key={flatListKey}
+            data={filteredPeople}
+            numColumns={gridColumns}
+            keyExtractor={(item) => item.id.toString()}
+            contentContainerStyle={{
+              padding: isMobile ? 12 : isDesktop ? 24 : 16,
+              paddingBottom: isDesktop ? 40 : 120,
+              flexGrow: 1,
+            }}
+            columnWrapperStyle={gridColumns > 1 ? { gap: 0 } : undefined}
+            refreshControl={
+              <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} colors={["#2563eb"]} tintColor="#2563eb" />
+            }
+            renderItem={({ item }) => (
+              <View style={{ flex: 1 / gridColumns, padding: 6 }}>
+                <PersonCard
+                  person={item}
+                  onDelete={fetchPeople}
+                  onPress={() => router.push(`/people/${item.id}/reports/new`)}
+                />
+              </View>
+            )}
+            ListEmptyComponent={listEmpty()}
+          />
+        )}
       </View>
 
-      {/* Mobile Floating Action Button */}
-      <TouchableOpacity
-        className="fixed bottom-8 right-8 h-16 w-16 rounded-full bg-primary items-center justify-center shadow-2xl z-40 md:h-14 md:w-14"
-        activeOpacity={0.8}
-        style={{
-          shadowColor: "#2563eb",
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.4,
-          shadowRadius: 20,
-          elevation: 10,
-          position: "absolute",
-          bottom: 32,
-          right: 32,
-        }}
-        onPress={() => router.push("/people/new")}
-      >
-        <MaterialIcons name="person-add" size={30} color="white" />
-      </TouchableOpacity>
+      {/* FAB solo mobile/tablet */}
+      {!isDesktop && (
+        <TouchableOpacity
+          className="absolute bottom-6 right-5 h-14 w-14 rounded-full bg-primary items-center justify-center"
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Añadir persona"
+          style={{
+            shadowColor: "#2563eb",
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.28,
+            shadowRadius: 12,
+            elevation: 6,
+          }}
+          onPress={() => router.push("/people/new")}
+        >
+          <Icon name="person-add" size={26} tone="inverse" decorative />
+        </TouchableOpacity>
+      )}
     </View>
   );
 }

@@ -7,9 +7,8 @@ import { useRouter } from "expo-router";
 import React, { useState } from "react";
 
 export default function NewTeamScreen() {
-  const {
-    user: { congregation_id },
-  } = useSession();
+  const { user } = useSession();
+  const congregation_id = user?.congregation_id;
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
 

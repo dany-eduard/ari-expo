@@ -1,29 +1,33 @@
 import { useSession } from "@/components/ctx";
 import TeamCard from "@/components/teams/teamCard";
-import { Loading } from "@/components/ui/loading";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { NoData } from "@/components/ui/no-data";
+import { ErrorState, LoadingState } from "@/components/ui/state-view";
+import { useResponsive } from "@/hooks/use-responsive";
 import { teamService } from "@/services/team.service";
 import { Person } from "@/types/person.types";
 import { Team } from "@/types/team.types";
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { FlatList, Platform, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { FlatList, Platform, RefreshControl, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function TeamsScreen() {
   const { user } = useSession();
   const insets = useSafeAreaInsets();
-
   const router = useRouter();
+  const { isMobile, isDesktop, numColumns } = useResponsive();
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [teams, setTeams] = useState<Team[]>([]);
-  const { width } = useWindowDimensions();
 
   const fetchTeams = useCallback(async () => {
     if (!user?.congregation_id) return;
     setIsLoading(true);
+    setHasError(false);
     try {
       const data = await teamService.getTeamsByCongregationId(user.congregation_id);
       for (const team of data) {
@@ -34,24 +38,23 @@ export default function TeamsScreen() {
       setTeams(data);
     } catch (error) {
       console.error("Error fetching teams:", error);
+      setHasError(true);
     } finally {
       setIsLoading(false);
     }
   }, [user?.congregation_id]);
+
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    await fetchTeams();
+    setIsRefreshing(false);
+  }, [fetchTeams]);
 
   const filteredTeams = useMemo(() => {
     return teams.filter((team) => {
       return team.name.toLowerCase().includes(searchTerm.toLowerCase());
     });
   }, [searchTerm, teams]);
-
-  const numColumns = useMemo(() => {
-    if (width >= 1024) return 3;
-    if (width >= 640) return 2;
-    return 1;
-  }, [width]);
-
-  const flatListKey = `grid-${numColumns}`;
 
   const handleClearFilters = () => {
     setSearchTerm("");
@@ -64,87 +67,116 @@ export default function TeamsScreen() {
   );
 
   return (
-    <View className="flex-1 bg-background-light dark:bg-background-dark" style={{ paddingTop: insets.top + 14 }}>
-      {/* Sticky Responsive Header */}
+    <View className="flex-1 bg-background-light dark:bg-background-dark" style={{ paddingTop: insets.top }}>
       <View
-        className="z-50 bg-background-light/90 dark:bg-card-dark/90 border-b border-border-input-light dark:border-border-input-dark"
+        className="z-50 bg-background-light/95 dark:bg-background-dark/95 border-b border-border-input-light dark:border-border-input-dark"
         style={Platform.OS === "web" ? { position: "sticky", top: 0 } : {}}
       >
-        <View className="gap-3 max-w-7xl mx-auto w-full px-4 md:px-6">
-          <View className="flex-row items-center md:pt-6 pb-2 justify-between">
-            <View>
-              <Text className="text-2xl md:text-3xl font-bold tracking-tight text-text-main-light dark:text-text-main-dark">Grupos</Text>
-              <Text className="text-sm text-text-secondary-light dark:text-text-secondary-dark font-medium">
+        <View className="max-w-7xl mx-auto w-full px-4 lg:px-6 pt-3 pb-3 gap-3">
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="flex-1 min-w-0">
+              <Text className="text-2xl lg:text-3xl font-bold tracking-tight text-text-main-light dark:text-text-main-dark">
+                Grupos
+              </Text>
+              <Text numberOfLines={1} className="text-sm text-text-secondary-light dark:text-text-secondary-dark font-medium">
                 Congregación {user?.congregation || ""}
               </Text>
             </View>
-
-            <View className="flex-row items-center gap-2">
-              <TouchableOpacity className="w-10 h-10 items-center justify-center rounded-full bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark shadow-sm active:bg-slate-100 dark:active:bg-slate-800">
-                <MaterialIcons name="filter-list" size={24} color="#2563eb" />
-              </TouchableOpacity>
-            </View>
+            {isDesktop && (
+              <Button
+                label="Nuevo grupo"
+                size="md"
+                icon={<Icon name="add" size={20} tone="inverse" decorative />}
+                onPress={() => router.push("/teams/new")}
+              />
+            )}
           </View>
 
-          {/* Search & Filters */}
-          <View className="py-4 flex-col md:flex-row gap-4 items-center  pb-5">
-            <View className="relative flex-1 w-full flex-row items-center">
-              <View className="absolute left-3 z-10">
-                <MaterialIcons name="search" size={20} color="#94a3b8" />
-              </View>
-              <TextInput
-                value={searchTerm}
-                onChangeText={setSearchTerm}
-                className="flex-1 h-12 pl-10 pr-10 text-base rounded-2xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark text-text-main-light dark:text-text-main-dark"
-                placeholder="Buscar grupo..."
-                placeholderTextColor="#94a3b880"
-                cursorColor="#2563eb"
-                selectionColor="#2563eb"
-                textAlignVertical="center"
-              />
-              <TouchableOpacity className="absolute right-3">
-                <MaterialIcons name="tune" size={20} color="#94a3b8" />
-              </TouchableOpacity>
+          <View className="relative flex-1 flex-row items-center">
+            <View className="absolute left-3 z-10">
+              <Icon name="search" size={20} tone="muted" decorative />
             </View>
+            <TextInput
+              value={searchTerm}
+              onChangeText={setSearchTerm}
+              className={`flex-1 h-12 pl-10 ${searchTerm ? "pr-11" : "pr-4"} text-base rounded-xl bg-surface-input-light dark:bg-surface-input-dark border border-border-input-light dark:border-border-input-dark text-text-main-light dark:text-text-main-dark focus:border-primary`}
+              placeholder="Buscar grupo…"
+              placeholderTextColor="#94a3b8"
+              cursorColor="#2563eb"
+              selectionColor="#2563eb"
+              textAlignVertical="center"
+              returnKeyType="search"
+              autoCorrect={false}
+              accessibilityLabel="Buscar grupos"
+            />
+            {searchTerm.length > 0 && (
+              <TouchableOpacity
+                onPress={() => setSearchTerm("")}
+                className="absolute right-0 top-0 h-12 w-11 items-center justify-center"
+                accessibilityRole="button"
+                accessibilityLabel="Limpiar búsqueda"
+                hitSlop={4}
+              >
+                <Icon name="close" size={20} tone="muted" decorative />
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </View>
 
-      {/* Main Grid List */}
-      <View className="flex-1 w-full max-w-7xl mx-auto md:px-6">
+      <View className="flex-1 w-full max-w-7xl mx-auto">
         <FlatList
-          key={flatListKey}
+          key={`grid-${numColumns}`}
           data={filteredTeams}
           numColumns={numColumns}
           keyExtractor={(item) => item.id.toString()}
-          contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
+          contentContainerStyle={{
+            padding: isDesktop ? 24 : isMobile ? 12 : 16,
+            paddingBottom: isDesktop ? 40 : 120,
+            flexGrow: 1,
+          }}
+          refreshControl={
+            <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} colors={["#2563eb"]} tintColor="#2563eb" />
+          }
           renderItem={({ item }) => (
-            <View style={{ flex: 1 / numColumns, padding: 8 }}>
+            <View style={{ flex: 1 / numColumns, padding: 6 }}>
               <TeamCard team={item} onPress={() => router.push(`/teams/${item.id}`)} />
             </View>
           )}
-          ListEmptyComponent={isLoading ? <Loading /> : <NoData title="No se encontraron grupos" handleClearFilters={handleClearFilters} />}
+          ListEmptyComponent={
+            isLoading && teams.length === 0 ? (
+              <LoadingState />
+            ) : hasError && teams.length === 0 ? (
+              <ErrorState
+                title="No se pudieron cargar los grupos"
+                description="Revisa tu conexión e inténtalo de nuevo."
+                onRetry={fetchTeams}
+              />
+            ) : (
+              <NoData title="No se encontraron grupos" handleClearFilters={handleClearFilters} />
+            )
+          }
         />
       </View>
 
-      {/* Mobile Floating Action Button */}
-      <TouchableOpacity
-        className="fixed bottom-8 right-8 h-16 w-16 rounded-full bg-primary items-center justify-center shadow-2xl z-40 md:h-14 md:w-14"
-        activeOpacity={0.8}
-        style={{
-          shadowColor: "#2563eb",
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.4,
-          shadowRadius: 20,
-          elevation: 10,
-          position: "absolute",
-          bottom: 32,
-          right: 32,
-        }}
-        onPress={() => router.push("/teams/new")}
-      >
-        <MaterialIcons name="add" size={30} color="white" />
-      </TouchableOpacity>
+      {!isDesktop && (
+        <TouchableOpacity
+          className="absolute bottom-6 right-5 h-14 w-14 rounded-full bg-primary items-center justify-center"
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Nuevo grupo"
+          style={{
+            shadowColor: "#2563eb",
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.28,
+            shadowRadius: 12,
+            elevation: 6,
+          }}
+          onPress={() => router.push("/teams/new")}
+        >
+          <Icon name="add" size={28} tone="inverse" decorative />
+        </TouchableOpacity>
+      )}
     </View>
   );
 }

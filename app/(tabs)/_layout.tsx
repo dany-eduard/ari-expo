@@ -1,29 +1,49 @@
-import { Tabs } from "expo-router";
-import React from "react";
-
 import { HapticTab } from "@/components/haptic-tab";
-import { Colors } from "@/constants/theme";
-import { useColorScheme } from "@/hooks/use-color-scheme";
-import { MaterialIcons } from "@expo/vector-icons";
+import { AppSidebar } from "@/components/ui/app-sidebar";
+import { Icon } from "@/components/ui/icon";
+import { useResponsive } from "@/hooks/use-responsive";
+import { useThemeColors } from "@/hooks/use-theme-colors";
+import { Slot, Tabs } from "expo-router";
+import React from "react";
+import { View } from "react-native";
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  const colors = useThemeColors();
+  const { isDesktop } = useResponsive();
+
+  // Desktop: navegación lateral con las mismas rutas (sin cambiar la lógica de navegación).
+  if (isDesktop) {
+    return (
+      <View className="flex-1 flex-row bg-background-light dark:bg-background-dark">
+        <AppSidebar />
+        <View className="flex-1 min-w-0">
+          <Slot />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme ?? "light"].tint,
+        tabBarActiveTintColor: colors.tabActive,
+        tabBarInactiveTintColor: colors.icon,
         headerShown: false,
         tabBarButton: HapticTab,
+        tabBarStyle: {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+        },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: "Inicio",
           animation: "fade",
-          tabBarAccessibilityLabel: "Home",
-          tabBarIcon: ({ color }) => <MaterialIcons size={28} name="home" color={color} />,
+          tabBarAccessibilityLabel: "Inicio",
+          tabBarIcon: ({ color }) => <Icon name="home" size={26} color={color} decorative />,
         }}
       />
       <Tabs.Screen
@@ -31,7 +51,8 @@ export default function TabLayout() {
         options={{
           title: "Grupos",
           animation: "fade",
-          tabBarIcon: ({ color }) => <MaterialIcons size={28} name="groups" color={color} />,
+          tabBarAccessibilityLabel: "Grupos",
+          tabBarIcon: ({ color }) => <Icon name="groups" size={26} color={color} decorative />,
         }}
       />
       <Tabs.Screen
@@ -39,7 +60,8 @@ export default function TabLayout() {
         options={{
           title: "Personas",
           animation: "fade",
-          tabBarIcon: ({ color }) => <MaterialIcons size={28} name="person" color={color} />,
+          tabBarAccessibilityLabel: "Personas",
+          tabBarIcon: ({ color }) => <Icon name="person" size={26} color={color} decorative />,
         }}
       />
       <Tabs.Screen
@@ -47,7 +69,8 @@ export default function TabLayout() {
         options={{
           title: "Ajustes",
           animation: "fade",
-          tabBarIcon: ({ color }) => <MaterialIcons size={28} name="settings" color={color} />,
+          tabBarAccessibilityLabel: "Ajustes",
+          tabBarIcon: ({ color }) => <Icon name="settings" size={26} color={color} decorative />,
         }}
       />
     </Tabs>

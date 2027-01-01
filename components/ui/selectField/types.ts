@@ -11,4 +11,8 @@ export interface SelectFieldProps {
   options: SelectOption[];
   disabled?: boolean;
   multiple?: boolean;
+  /** Habilita el buscador dentro de la lista (útil para listas largas como congregaciones). */
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
 }

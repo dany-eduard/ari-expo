@@ -1,4 +1,4 @@
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { Icon } from "@/components/ui/icon";
 import React from "react";
 import { Text, TouchableOpacity, View } from "react-native";
 
@@ -15,17 +15,24 @@ const CheckboxField: React.FC<CheckboxFieldProps> = ({ label, value, onChange, d
       onPress={() => onChange(!value)}
       activeOpacity={0.7}
       disabled={disabled}
-      className="flex flex-row items-center justify-between p-3.5 rounded-xl bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark shadow-sm active:scale-[0.99] transition-transform"
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: value, disabled: !!disabled }}
+      accessibilityLabel={label}
+      className={`w-full flex flex-row items-center justify-between px-3.5 min-h-[52px] rounded-xl bg-card-light dark:bg-card-dark border border-border-input-light dark:border-border-input-dark active:bg-surface-input-light dark:active:bg-slate-800 ${
+        disabled ? "opacity-60" : ""
+      }`}
     >
-      <Text className="text-text-main-light dark:text-text-main-dark font-medium ml-1">{label}</Text>
+      <Text className="text-text-main-light dark:text-text-main-dark font-medium ml-0.5 flex-1 pr-2 text-sm">
+        {label}
+      </Text>
       <View
-        className={`h-6 w-6 rounded-lg border-2 items-center justify-center ${
+        className={`h-6 w-6 rounded-md border-2 items-center justify-center ${
           value
             ? "bg-primary border-primary"
             : "bg-surface-input-light dark:bg-surface-input-dark border-border-input-light dark:border-border-input-dark"
         }`}
       >
-        {value && <MaterialIcons name="check" size={16} color="white" />}
+        {value && <Icon name="check" size={16} color="#ffffff" decorative />}
       </View>
     </TouchableOpacity>
   );

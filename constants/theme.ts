@@ -1,43 +1,40 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * Colores de la app. Fuente única: theme/tokens.json (también consumido por Tailwind).
+ * Se mantiene la identidad visual actual: azul primario + superficies neutras.
  */
 
 import { Platform } from "react-native";
+import tokens from "@/theme/tokens.json";
 
-const tintColorLight = "#2563eb";
-const tintColorDark = "#fff";
+const tintColorLight = tokens.colors.primary;
+const tintColorDark = tokens.colors.tabActiveDark;
 
 export const Colors = {
   light: {
-    text: "#11181C",
-    background: "#fff",
-    card: "#fff",
+    text: tokens.colors.textMainLight,
+    background: tokens.colors.backgroundLight,
+    card: tokens.colors.cardLight,
     tint: tintColorLight,
-    icon: "#687076",
-    tabIconDefault: "#687076",
+    icon: tokens.colors.textSecondaryLight,
+    tabIconDefault: tokens.colors.textSecondaryLight,
     tabIconSelected: tintColorLight,
   },
   dark: {
-    text: "#ECEDEE",
-    background: "#151718",
-    card: "#25282a",
+    text: tokens.colors.textMainDark,
+    background: tokens.colors.backgroundDark,
+    card: tokens.colors.cardDark,
     tint: tintColorDark,
-    icon: "#9BA1A6",
-    tabIconDefault: "#9BA1A6",
+    icon: tokens.colors.textSecondaryDark,
+    tabIconDefault: tokens.colors.textSecondaryDark,
     tabIconSelected: tintColorDark,
   },
 };
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: "system-ui",
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: "ui-serif",
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: "ui-rounded",
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: "ui-monospace",
   },
   default: {

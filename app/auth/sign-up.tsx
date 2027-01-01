@@ -1,17 +1,18 @@
 import { ShowAlert } from "@/components/alert";
 import { useSession } from "@/components/ctx";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import InputField from "@/components/ui/inputField";
 import SelectField from "@/components/ui/selectField";
 import { authService } from "@/services/auth.service";
 import { congregationService } from "@/services/congregation.service";
 import { rolesService } from "@/services/roles.service";
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Redirect, router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 
 export default function SignUpScreen() {
-  const { user, isLoading: isSessionLoading, signOut } = useSession();
+  const { user, isLoading: isSessionLoading } = useSession();
   const [congregations, setCongregations] = useState<{ label: string; value: string }[]>([]);
   const [roles, setRoles] = useState<{ label: string; value: string }[]>([]);
   const [formData, setFormData] = useState({
@@ -32,7 +33,10 @@ export default function SignUpScreen() {
       const response = await congregationService.getCongregations({ limit: 1000 });
       if (!response || response.data.length === 0) return;
       setCongregations(
-        response.data.map((congregation: any) => ({ label: `${congregation.name} ${congregation?.code || ""}`, value: congregation.id })),
+        response.data.map((congregation: any) => ({
+          label: `${congregation.name} ${congregation?.code || ""}`.trim(),
+          value: congregation.id,
+        })),
       );
     } catch (error) {
       console.error("Error fetching congregations:", error);
@@ -118,10 +122,9 @@ export default function SignUpScreen() {
     }
   };
 
-  // Authorization Check
   if (isSessionLoading) {
     return (
-      <View className="flex-1 items-center justify-center bg-background-page">
+      <View className="flex-1 items-center justify-center bg-background-light dark:bg-background-dark">
         <ActivityIndicator size="large" color="#2563eb" />
       </View>
     );
@@ -132,26 +135,33 @@ export default function SignUpScreen() {
   }
 
   return (
-    <KeyboardAvoidingView behavior="padding" className="flex-1">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} className="bg-background-page" keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      className="flex-1 bg-background-light dark:bg-background-dark"
+    >
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1 }}
+        className="bg-background-light dark:bg-background-dark"
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
         <View className="relative flex flex-1 w-full flex-col overflow-hidden items-center justify-center p-4">
-          {/* Background Decoration */}
-          <View className="absolute top-0 left-0 right-0 h-64 bg-gradient-to-b from-primary/10 to-transparent pointer-events-none" />
+          <View className="absolute top-0 left-0 right-0 h-64 bg-primary/5 pointer-events-none" />
 
-          <View className="w-full max-w-[400px] flex flex-col gap-6 z-10 py-10">
-            {/* Header Section */}
+          <View className="w-full max-w-[440px] flex flex-col gap-6 z-10 py-10">
             <View className="flex flex-col items-center gap-2">
-              <View className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary mb-2">
-                <MaterialIcons name="person-add" size={28} color="#2563eb" />
+              <View className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 mb-2">
+                <Icon name="person-add" size={28} tone="primary" decorative />
               </View>
               <Text className="text-primary text-sm font-bold tracking-wide uppercase">Informe de Servicio</Text>
-              <Text className="text-text-main text-3xl font-bold tracking-tight text-center">Registrar Usuario</Text>
-              <Text className="text-text-secondary text-base font-normal text-center max-w-xs">
+              <Text className="text-text-main-light dark:text-text-main-dark text-3xl font-bold tracking-tight text-center">
+                Registrar Usuario
+              </Text>
+              <Text className="text-text-secondary-light dark:text-text-secondary-dark text-base font-normal text-center max-w-xs">
                 Crea una cuenta para empezar a gestionar los registros en tu congregación
               </Text>
             </View>
 
-            {/* Form */}
             <View className="flex flex-col gap-4">
               <InputField
                 label="Nombres"
@@ -159,6 +169,10 @@ export default function SignUpScreen() {
                 value={formData.first_name}
                 onChange={(val) => setFormData({ ...formData, first_name: val })}
                 icon="person"
+                autoCapitalize="words"
+                autoComplete="name-given"
+                textContentType="givenName"
+                returnKeyType="next"
               />
 
               <InputField
@@ -167,6 +181,10 @@ export default function SignUpScreen() {
                 value={formData.last_name}
                 onChange={(val) => setFormData({ ...formData, last_name: val })}
                 icon="person"
+                autoCapitalize="words"
+                autoComplete="name-family"
+                textContentType="familyName"
+                returnKeyType="next"
               />
 
               <InputField
@@ -176,6 +194,9 @@ export default function SignUpScreen() {
                 value={formData.email}
                 onChange={(val) => setFormData({ ...formData, email: val })}
                 icon="mail"
+                autoComplete="email"
+                textContentType="emailAddress"
+                returnKeyType="next"
               />
 
               <SelectField
@@ -184,6 +205,8 @@ export default function SignUpScreen() {
                 value={formData.congregation_id}
                 onChange={(val) => setFormData({ ...formData, congregation_id: val })}
                 options={congregations}
+                searchable
+                searchPlaceholder="Buscar congregación por nombre o código…"
               />
 
               <SelectField
@@ -202,6 +225,10 @@ export default function SignUpScreen() {
                 value={formData.password}
                 onChange={(val) => setFormData({ ...formData, password: val })}
                 showToggle
+                helperText="Mínimo 8 caracteres, con mayúscula, minúscula, número y carácter especial."
+                autoComplete="new-password"
+                textContentType="newPassword"
+                returnKeyType="next"
               />
 
               <InputField
@@ -211,36 +238,25 @@ export default function SignUpScreen() {
                 value={formData.confirmPassword}
                 onChange={(val) => setFormData({ ...formData, confirmPassword: val })}
                 showToggle
+                autoComplete="new-password"
+                textContentType="newPassword"
+                returnKeyType="done"
+                onSubmitEditing={handleSignUp}
               />
 
-              <TouchableOpacity
+              <Button
+                label="Crear Usuario"
+                size="lg"
+                fullWidth
+                loading={isLoading}
                 disabled={isLoading}
                 onPress={handleSignUp}
-                activeOpacity={0.8}
-                className={`flex items-center justify-center w-full h-14 mt-4 rounded-xl bg-primary ${isLoading ? "opacity-70" : ""}`}
-                style={{
-                  shadowColor: "#2563eb",
-                  shadowOffset: { width: 0, height: 10 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 20,
-                  elevation: 8,
-                }}
-              >
-                {isLoading ? <ActivityIndicator color="#ffffff" /> : <Text className="text-white text-base font-bold">Crear Usuario</Text>}
-              </TouchableOpacity>
+                className="mt-4"
+              />
             </View>
 
-            {/* Footer */}
-            <View className="flex flex-row items-center justify-center gap-1 mt-4">
-              <Text className="text-text-secondary text-sm">¿Ya tienes una cuenta?</Text>
-              <TouchableOpacity onPress={signOut} activeOpacity={0.7}>
-                <Text className="text-primary text-sm font-bold">Inicia Sesión</Text>
-              </TouchableOpacity>
-            </View>
-            <View className="flex flex-row items-center justify-center gap-1 mt-4">
-              <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7}>
-                <Text className="text-primary text-sm font-bold">Cancelar</Text>
-              </TouchableOpacity>
+            <View className="flex flex-row items-center justify-center gap-1 mt-2">
+              <Button label="Volver a ajustes" variant="ghost" size="sm" onPress={() => router.back()} />
             </View>
           </View>
         </View>

@@ -1,15 +1,18 @@
 import { useSession } from "@/components/ctx";
+import { Button } from "@/components/ui/button";
 import CheckboxField from "@/components/ui/checkboxField";
 import DateField from "@/components/ui/dateField";
+import { Icon } from "@/components/ui/icon";
 import InputField from "@/components/ui/inputField";
 import SelectField from "@/components/ui/selectField";
+import { AppHeader } from "@/components/ui/screen";
 import { teamService } from "@/services/team.service";
 import { Person } from "@/types/person.types";
 import { Team } from "@/types/team.types";
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { useResponsive } from "@/hooks/use-responsive";
+import React, { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface PersonFormProps {
@@ -30,6 +33,7 @@ export default function PersonForm({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user } = useSession();
+  const { isDesktop } = useResponsive();
 
   const [formData, setFormData] = useState<Partial<Person>>({
     first_name: initialData?.first_name || "",
@@ -52,7 +56,7 @@ export default function PersonForm({
   const [teams, setTeams] = useState<Team[]>([]);
   const [loadingTeams, setLoadingTeams] = useState(false);
 
-  const fetchTeams = async () => {
+  const fetchTeams = useCallback(async () => {
     if (!user?.congregation_id) return;
     setLoadingTeams(true);
     try {
@@ -63,11 +67,11 @@ export default function PersonForm({
     } finally {
       setLoadingTeams(false);
     }
-  };
+  }, [user?.congregation_id]);
 
   useEffect(() => {
     fetchTeams();
-  }, [user?.congregation_id]);
+  }, [fetchTeams]);
 
   const handleChange = (field: keyof Person, value: any) => {
     setFormData((prev) => {
@@ -123,162 +127,212 @@ export default function PersonForm({
     return formData.first_name && formData.last_name && formData.sex && formData.birth_date && formData.team_id;
   };
 
+  const initials =
+    formData.first_name || formData.last_name
+      ? `${formData.first_name?.charAt(0).toUpperCase() || ""}${formData.last_name?.charAt(0).toUpperCase() || ""}`
+      : "NA";
+
+  const sectionCard =
+    "gap-4 rounded-2xl border border-border-input-light dark:border-border-input-dark bg-card-light dark:bg-card-dark p-4";
+
   return (
     <KeyboardAvoidingView
-      behavior="padding"
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       className="flex-1 bg-background-light dark:bg-background-dark"
-      style={{ paddingTop: insets.top }}
     >
-      {/* Header */}
-      <View className="w-full border-b border-border-input-light dark:border-border-input-dark">
-        <View className="max-w-7xl mx-auto w-full px-4 py-3 flex-row items-center justify-between">
-          <TouchableOpacity
+      <AppHeader
+        widthClass="max-w-3xl"
+        title={initialData?.id ? (isViewing ? "Detalles de la persona" : "Editar persona") : "Nueva persona"}
+        left={
+          <Pressable
             onPress={() => router.back()}
-            className="h-10 w-10 items-center justify-center rounded-full active:bg-slate-100 dark:active:bg-slate-800"
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar"
+            hitSlop={8}
+            className="w-11 h-11 items-center justify-center rounded-full active:bg-slate-100 dark:active:bg-slate-800"
           >
-            <MaterialIcons name="close" size={24} color="#0f172a" className="dark:text-slate-200" />
-          </TouchableOpacity>
-          <Text className="text-base font-bold text-text-main-light dark:text-text-main-dark tracking-wide">
-            {initialData?.id ? (isViewing ? "Detalles" : "Editar Persona") : "Crear Nueva Persona"}
-          </Text>
-          <View className="w-10" />
-        </View>
-      </View>
+            <Icon name="close" size={24} tone="main" decorative />
+          </Pressable>
+        }
+      />
 
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 120 }}>
-        <View className="max-w-7xl mx-auto w-full">
-          {/* Profile Photo Placeholder */}
-          {/* <View className="p-6 items-center gap-4">
-            <TouchableOpacity activeOpacity={0.8} className="relative">
-              <View className="h-32 w-32 rounded-full border-4 border-slate-100 bg-slate-50 items-center justify-center overflow-hidden shadow-sm">
-                <MaterialIcons name="person" size={64} color="#cbd5e1" />
-              </View>
-              <View className="absolute bottom-0 right-0 bg-primary p-2 rounded-full border-4 border-white shadow-sm">
-                <MaterialIcons name="edit" size={16} color="white" />
-              </View>
-            </TouchableOpacity>
-            <Text className="text-slate-500 text-sm font-medium">Toque para subir foto</Text>
-          </View> */}
-          <View className="p-6 items-center my-3">
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: isViewing ? 40 : 130 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View className="max-w-3xl mx-auto w-full">
+          <View className="p-6 items-center">
             <View
-              className={`h-32 w-32 rounded-full border-4 border-slate-100 dark:border-slate-800 items-center justify-center overflow-hidden shadow-sm ${formData.sex === "MALE" ? "bg-blue-400" : formData.sex === "FEMALE" ? "bg-pink-400" : "bg-slate-400"}`}
+              className={`h-28 w-28 rounded-full border-4 border-slate-100 dark:border-slate-800 items-center justify-center overflow-hidden ${
+                formData.sex === "MALE" ? "bg-blue-400" : formData.sex === "FEMALE" ? "bg-pink-400" : "bg-slate-400"
+              }`}
             >
-              <Text className="text-white text-5xl font-bold tracking-tighter">
-                {formData.first_name || formData.last_name
-                  ? `${formData.first_name?.charAt(0).toUpperCase() || ""}${formData.last_name?.charAt(0).toUpperCase() || ""}`
-                  : "NA"}
-              </Text>
+              <Text className="text-white text-5xl font-bold tracking-tighter">{initials}</Text>
             </View>
           </View>
 
-          <View className="px-4 gap-6">
-            {/* Personal Info */}
-            <View className="gap-4">
-              <Text className="text-primary text-xs font-bold uppercase tracking-wider px-1">Información Personal</Text>
-              <InputField
-                label="Nombre *"
-                placeholder="Ej. Juan"
-                value={formData.first_name || ""}
-                onChange={(val) => handleChange("first_name", val)}
-                icon="person"
-                disabled={isViewing}
-              />
-              <InputField
-                label="Apellidos *"
-                placeholder="Ej. Pérez"
-                value={formData.last_name || ""}
-                onChange={(val) => handleChange("last_name", val)}
-                disabled={isViewing}
-              />
-              <SelectField
-                label="Sexo *"
-                placeholder="Seleccionar sexo"
-                value={formData.sex === "MALE" ? "MALE" : formData.sex === "FEMALE" ? "FEMALE" : ""}
-                onChange={(val) => handleChange("sex", val)}
-                options={sexOptions}
-                disabled={isViewing}
-              />
-              <InputField
-                label="Número de teléfono"
-                placeholder="Ej. 1234567890"
-                value={formData.number_phone || ""}
-                onChange={(val) => handleChange("number_phone", val)}
-                icon="phone"
-                disabled={isViewing}
-              />
+          <View className={isDesktop ? "px-4 flex-row gap-5 items-start" : "px-4 gap-5"}>
+            <View className="flex-1 gap-5 min-w-0">
+              <View className={sectionCard}>
+                <Text className="text-primary text-xs font-bold uppercase tracking-wider">
+                  Información personal
+                </Text>
+                <InputField
+                  label="Nombre *"
+                  placeholder="Ej. Juan"
+                  value={formData.first_name || ""}
+                  onChange={(val) => handleChange("first_name", val)}
+                  icon="person"
+                  disabled={isViewing}
+                  autoCapitalize="words"
+                  autoComplete="name-given"
+                  textContentType="givenName"
+                  returnKeyType="next"
+                />
+                <InputField
+                  label="Apellidos *"
+                  placeholder="Ej. Pérez"
+                  value={formData.last_name || ""}
+                  onChange={(val) => handleChange("last_name", val)}
+                  disabled={isViewing}
+                  autoCapitalize="words"
+                  autoComplete="name-family"
+                  textContentType="familyName"
+                  returnKeyType="next"
+                />
+                <SelectField
+                  label="Sexo *"
+                  placeholder="Seleccionar sexo"
+                  value={formData.sex === "MALE" ? "MALE" : formData.sex === "FEMALE" ? "FEMALE" : ""}
+                  onChange={(val) => handleChange("sex", val)}
+                  options={sexOptions}
+                  disabled={isViewing}
+                />
+                <InputField
+                  label="Número de teléfono"
+                  type="phone"
+                  placeholder="Ej. 555 123 4567"
+                  value={formData.number_phone || ""}
+                  onChange={(val) => handleChange("number_phone", val)}
+                  icon="phone"
+                  disabled={isViewing}
+                  autoComplete="tel"
+                  textContentType="telephoneNumber"
+                  returnKeyType="next"
+                />
+              </View>
+
+              <View className={sectionCard}>
+                <Text className="text-primary text-xs font-bold uppercase tracking-wider">
+                  Fechas importantes
+                </Text>
+                <DateField
+                  label="Fecha de nacimiento *"
+                  placeholder="Seleccionar fecha"
+                  value={formData.birth_date ? formData.birth_date.toString() : ""}
+                  onChange={(val) => handleChange("birth_date", val)}
+                  icon="calendar-today"
+                  disabled={isViewing}
+                />
+                <DateField
+                  label="Fecha de bautismo"
+                  placeholder="Seleccionar fecha"
+                  value={formData.baptism_date ? formData.baptism_date.toString() : ""}
+                  onChange={(val) => handleChange("baptism_date", val)}
+                  icon="opacity"
+                  disabled={isViewing}
+                />
+              </View>
             </View>
 
-            <View className="h-[1px] w-full bg-border-input-light dark:bg-border-input-dark my-2" />
+            <View className="flex-1 gap-5 min-w-0">
+              <View className={sectionCard}>
+                <Text className="text-primary text-xs font-bold uppercase tracking-wider">
+                  Privilegios y condición
+                </Text>
 
-            {/* Important Dates */}
-            <View className="gap-4">
-              <Text className="text-primary text-xs font-bold uppercase tracking-wider px-1">Fechas Importantes</Text>
-              <DateField
-                label="Fecha de Nacimiento *"
-                placeholder="Seleccionar fecha"
-                value={formData.birth_date ? formData.birth_date.toString() : ""}
-                onChange={(val) => handleChange("birth_date", val)}
-                icon="calendar-today"
-                disabled={isViewing}
-              />
-              <DateField
-                label="Fecha de Bautismo"
-                placeholder="Seleccionar fecha"
-                value={formData.baptism_date ? formData.baptism_date.toString() : ""}
-                onChange={(val) => handleChange("baptism_date", val)}
-                icon="opacity"
-                disabled={isViewing}
-              />
-            </View>
+                <View className="gap-2">
+                  <Text className="text-xs font-semibold text-text-secondary-light dark:text-text-secondary-dark">
+                    Privilegio de servicio
+                  </Text>
+                  <View className={isDesktop ? "flex-row gap-2" : "gap-2"}>
+                    <View className="flex-1">
+                      <CheckboxField
+                        label="Anciano"
+                        value={!!formData.is_elder}
+                        onChange={(val) => handleChange("is_elder", val)}
+                        disabled={isViewing}
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <CheckboxField
+                        label="Siervo Ministerial"
+                        value={!!formData.is_ministerial_servant}
+                        onChange={(val) => handleChange("is_ministerial_servant", val)}
+                        disabled={isViewing}
+                      />
+                    </View>
+                  </View>
+                </View>
 
-            <View className="h-[1px] w-full bg-border-input-light dark:bg-border-input-dark my-2" />
+                <View className="gap-2">
+                  <Text className="text-xs font-semibold text-text-secondary-light dark:text-text-secondary-dark">
+                    Precursor o misionero
+                  </Text>
+                  <View className={isDesktop ? "flex-row flex-wrap gap-2" : "gap-2"}>
+                    <View className={isDesktop ? "flex-1 min-w-[150px]" : ""}>
+                      <CheckboxField
+                        label="Precursor Regular"
+                        value={!!formData.is_regular_pioneer}
+                        onChange={(val) => handleChange("is_regular_pioneer", val)}
+                        disabled={isViewing}
+                      />
+                    </View>
+                    <View className={isDesktop ? "flex-1 min-w-[150px]" : ""}>
+                      <CheckboxField
+                        label="Precursor Especial"
+                        value={!!formData.is_special_pioneer}
+                        onChange={(val) => handleChange("is_special_pioneer", val)}
+                        disabled={isViewing}
+                      />
+                    </View>
+                    <View className={isDesktop ? "flex-1 min-w-[150px]" : ""}>
+                      <CheckboxField
+                        label="Misionero"
+                        value={!!formData.is_field_missionary}
+                        onChange={(val) => handleChange("is_field_missionary", val)}
+                        disabled={isViewing}
+                      />
+                    </View>
+                  </View>
+                </View>
 
-            {/* Privileges & Status */}
-            <View className="gap-4">
-              <Text className="text-primary text-xs font-bold uppercase tracking-wider px-1">Privilegios y Estado</Text>
-              <View className="gap-2">
-                <CheckboxField
-                  label="Anciano"
-                  value={!!formData.is_elder}
-                  onChange={(val) => handleChange("is_elder", val)}
-                  disabled={isViewing}
-                />
-                <CheckboxField
-                  label="Siervo Ministerial"
-                  value={!!formData.is_ministerial_servant}
-                  onChange={(val) => handleChange("is_ministerial_servant", val)}
-                  disabled={isViewing}
-                />
-                <CheckboxField
-                  label="Precursor Regular"
-                  value={!!formData.is_regular_pioneer}
-                  onChange={(val) => handleChange("is_regular_pioneer", val)}
-                  disabled={isViewing}
-                />
-                <CheckboxField
-                  label="Precursor Especial"
-                  value={!!formData.is_special_pioneer}
-                  onChange={(val) => handleChange("is_special_pioneer", val)}
-                  disabled={isViewing}
-                />
-                <CheckboxField
-                  label="Misionero"
-                  value={!!formData.is_field_missionary}
-                  onChange={(val) => handleChange("is_field_missionary", val)}
-                  disabled={isViewing}
-                />
-                <CheckboxField
-                  label="Otras Ovejas"
-                  value={!!formData.is_other_sheep}
-                  onChange={(val) => handleChange("is_other_sheep", val)}
-                  disabled={isViewing}
-                />
-                <CheckboxField
-                  label="Ungido"
-                  value={!!formData.is_anointed}
-                  onChange={(val) => handleChange("is_anointed", val)}
-                  disabled={isViewing}
-                />
+                <View className="gap-2">
+                  <Text className="text-xs font-semibold text-text-secondary-light dark:text-text-secondary-dark">
+                    Condición espiritual *
+                  </Text>
+                  <View className={isDesktop ? "flex-row gap-2" : "gap-2"}>
+                    <View className="flex-1">
+                      <CheckboxField
+                        label="Otras Ovejas"
+                        value={!!formData.is_other_sheep}
+                        onChange={(val) => handleChange("is_other_sheep", val)}
+                        disabled={isViewing}
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <CheckboxField
+                        label="Ungido"
+                        value={!!formData.is_anointed}
+                        onChange={(val) => handleChange("is_anointed", val)}
+                        disabled={isViewing}
+                      />
+                    </View>
+                  </View>
+                </View>
+
                 <CheckboxField
                   label="Activo"
                   value={!!formData.is_active}
@@ -286,16 +340,13 @@ export default function PersonForm({
                   disabled={isViewing}
                 />
               </View>
-            </View>
 
-            <View className="h-[1px] w-full bg-border-input-light dark:bg-border-input-dark my-2" />
-
-            {/* Assignment */}
-            <View className="gap-4">
-              <Text className="text-primary text-xs font-bold uppercase tracking-wider px-1">Asignación</Text>
-              <View>
+              <View className={sectionCard}>
+                <Text className="text-primary text-xs font-bold uppercase tracking-wider">Asignación</Text>
                 {loadingTeams ? (
-                  <ActivityIndicator color="#2563eb" />
+                  <View className="h-14 items-center justify-center">
+                    <ActivityIndicator color="#2563eb" />
+                  </View>
                 ) : (
                   <SelectField
                     label="Grupo de Servicio *"
@@ -312,28 +363,27 @@ export default function PersonForm({
         </View>
       </ScrollView>
 
-      {/* Footer */}
       {!isViewing && (
         <View
-          className="absolute bottom-0 left-0 right-0 p-4 bg-background-light/95 dark:bg-background-dark/95 border-t border-border-input-light dark:border-border-input-dark"
+          className="bg-background-light/95 dark:bg-background-dark/95 border-t border-border-input-light dark:border-border-input-dark px-4 pt-3"
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}
         >
-          <TouchableOpacity
-            onPress={handleSubmit}
-            disabled={isLoading || !isFormValid()}
-            activeOpacity={0.8}
-            className={`h-14 rounded-xl flex-row items-center justify-center gap-2 shadow-lg ${isLoading || !isFormValid() ? "bg-slate-300" : "bg-primary"}`}
-            style={!isLoading ? { shadowColor: "#2563eb", shadowOpacity: 0.2, shadowRadius: 10, elevation: 4 } : {}}
-          >
-            {isLoading ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <>
-                <MaterialIcons name="save" size={24} color="white" />
-                <Text className="text-white font-bold text-lg">{submitLabel}</Text>
-              </>
+          <View className="max-w-3xl mx-auto w-full gap-1.5">
+            {!isFormValid() && (
+              <Text className="text-xs text-text-secondary-light dark:text-text-secondary-dark text-center">
+                Completa los campos obligatorios (*) para guardar.
+              </Text>
             )}
-          </TouchableOpacity>
+            <Button
+              label={submitLabel}
+              size="lg"
+              fullWidth
+              loading={!!isLoading}
+              disabled={!!isLoading || !isFormValid()}
+              icon={<Icon name="save" size={20} tone="inverse" decorative />}
+              onPress={handleSubmit}
+            />
+          </View>
         </View>
       )}
     </KeyboardAvoidingView>
