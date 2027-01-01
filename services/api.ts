@@ -185,9 +185,17 @@ export const api = {
       (normalizedEndpoint === "/congregations" && fetchOptions.method === "GET");
 
     const headers: Record<string, string> = {
-      "Content-Type": "application/json",
       ...((fetchOptions.headers as Record<string, string>) || {}),
     };
+
+    // Solo enviar Content-Type cuando hay body. En GET/HEAD sin body esto evita
+    // un preflight OPTIONS innecesario (crítico para despertar Render con GET /health,
+    // ya que un preflight a una instancia dormida falla antes de enviar la petición real).
+    const hasBody = fetchOptions.body !== undefined && fetchOptions.body !== null && fetchOptions.body !== "";
+    const hasContentType = Object.keys(headers).some((key) => key.toLowerCase() === "content-type");
+    if (hasBody && !hasContentType) {
+      headers["Content-Type"] = "application/json";
+    }
 
     const token = await getToken();
 
